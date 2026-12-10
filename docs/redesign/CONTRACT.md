@@ -5159,3 +5159,141 @@ uses it, and keep `SPEC.md`, `backend/fire3d/contracts.py` and `web/src/api/floo
   paragraphs now describe the time steps and the 3D flood view with their on-screen labels, and its demo-flood commands
   run `scripts/flood_3d.py fixture-flood` after `make_fixture.py --only flood`. Report:
   `docs/redesign/reports/final-verification-6.json`.
+
+## 18. Brief 7 interfaces (registry and anchor, AI weather, forecast record, pages, odds, links, glossary, data health)
+
+Brief 7 (`docs/redesign/BRIEF-7.md`) is planned in `docs/redesign/PLAN-7.md`; **PLAN-7 §4 is the exact data contract**
+and §5 and §6 the web design and every new string. Like §17, each role appends an as-built note
+`docs/redesign/contract7/<role>.md` when it finishes (what it built, the names other roles use, any deviation with its
+reason); this section points to them and lists what is new. Change an interface only together with every role that uses
+it, and keep `SPEC.md`, `backend/fire3d/contracts.py` and `web/src/api/types.ts` (with its re-exports `floodTypes.ts`
+and the new `modelTypes.ts`) consistent; `backend/tests/test_model_contracts.py` checks the brief-7 names.
+
+### 18.0 Rules
+
+- Everything in §16.0 still holds (snake_case on both sides, epoch ms UTC, TS `x?: T` = Python `Optional_()`, TS
+  `T | null` = required-nullable, additive changes only).
+- **One owner per file at a time** (PLAN-7 §7 and Appendix A). The contract triple is written in full by
+  `backend-foundations` at its M1 and then handed to `backend-ai-weather`, then `backend-ledger`, each changing it only
+  additively with a `contract7` note. `CONTRACT.md` itself is edited only by the planner and the orchestrator.
+- **Nothing names a weather model except the registry** (`backend/fire3d/weather/registry.py`). The `EnsembleKind`
+  literal equals the registry's allowed ensemble ids plus `perturbed` and `none` (tested on both sides). A not-allowed
+  row (`weathernext3`, the Google rule) is never requested, selectable or rendered.
+- **Shadow first.** A model with registry status `shadow` (now `ecmwf_aifs025`, `rrfs_conus`) is labelled "In testing:
+  not yet scored" wherever its output appears; **nothing about it, and no model output at all, appears in Public**
+  (PLAN-4 decision a; Public guard test). Background shadow runs (off by default) never enter `manifest.forecasts`.
+- **Official is never merged with model output.** The NWS fire-weather block and the model outlook are separate
+  elements with separate headings; official text stays in `data-verbatim` with issuer, own times and link; no alert,
+  or a model day below its thresholds, is never an all-clear.
+- **Neutral words about AI:** "another model", "experimental"; never "better", "smarter", "advanced" or "more
+  accurate". Never "safe" or "low risk". Every view keeps "Research prototype — not for operational use" and "Not an
+  all-clear. Follow local officials." (pages included, in `PageFrame`'s footer).
+- **Exact or absent:** odds dots only for exact member counts; a share link carries the selected point only when it
+  came from a map click, typed coordinates, an event or the fire (never device location or a searched address).
+- Every animation stops under `prefers-reduced-motion`; no new colours (model amber `--m-forecast` /
+  `--chart-forecast`, greys, `--warn` for stale or unreachable; never green for anything of ours, no traffic lights).
+
+### 18.1 Data shapes (exact text: PLAN-7 §4)
+
+- **Changed (additive):** `EnsembleKind` and `EnsembleRequest` gain `"ecmwf_aifs025"`; `ForecastWeather` gains
+  `drivers?: ForecastDriver[]`, `anchor?: string | null`, `anchor_label?: string | null`; `ForecastLayers` gains
+  `burned_count_24h?`, `burned_count_48h?` (uint8 `LayerInfo`).
+- **New literals:** `WeatherModelFamily` (`physics` | `ai`), `WeatherModelRole` (`anchor` | `fill` | `ensemble`),
+  `ModelStatus` (`shadow` | `shown` | `default`), `CompareModelState`, `CompareVariable`, `CompareState` (`ok` |
+  `live_only` | `unavailable`), `LedgerHazard` (`fire` | `flood` | `weather`), `LedgerProduct` (`spread_ensemble` |
+  `gauge_forecast` | `nwm_series` | `weather_at_fire`), `LedgerKind` (`model` | `official`), `LedgerRecordStatus`
+  (`recorded` | `thinned` | `removed`), `ScoreState` (`not_yet_tested` | `too_few` | `truth_not_in` | `scored`),
+  `ModelCardKind`.
+- **New models:** `ForecastDriver`, `WeatherModelInfo`, `WeatherModelsResponse`, `CompareBand`, `CompareModel`,
+  `CompareFamilyDay`, `CompareDay`, `CompareThresholds`, `ModelCompareResponse`, `OutlookThresholds`,
+  `OutlookModelDay`, `OutlookDay`, `OutlookModel`, `FireWeatherOutlookResponse`, `LedgerFile`, `LedgerRecord`,
+  `LedgerListResponse`, `ScorecardBacktestRow`, `ScorecardBacktest`, `ScorecardCount`, `PromotionEntry`, `ModelCard`,
+  `LedgerTotals`, `Scorecard`. TypeScript in `web/src/api/modelTypes.ts` (re-exported by `types.ts`); Python in the
+  "Brief 7" section at the end of `contracts.py`; prose in `SPEC.md` §5.6.
+- **Registry rows, statuses and credits:** PLAN-7 §3.1 and §6.1 (`hrrr` default, `rrfs_conus` shadow,
+  `gfs_seamless` default fill, `gfs025` default, `ecmwf_ifs025` shown, `ecmwf_aifs025` shadow, `weathernext3` not
+  allowed).
+- **Thresholds (backend constants, echoed in the answers):** comparison wind 3.0 m/s, humidity 10 points,
+  temperature 3.0 °C; outlook humidity ≤ 15 % with wind ≥ 6.7 m/s in the same hour; scorecard `min_events` 2,
+  `min_forecasts` 16.
+- **Ledger storage:** `data/ledger/` (`index.sqlite`, `records/<hazard>/<yyyy>/<mm>/<safe id>/record.json` plus compact
+  payloads, `promotions.jsonl`, `removed.jsonl`): PLAN-7 §4.6. Config: `LEDGER_DIR`, `LEDGER_ENABLED`
+  (`FIRE3D_LEDGER`), `LEDGER_MAX_BYTES` (`FIRE3D_LEDGER_MAX_MB`), `SHADOW_RUNS` (`FIRE3D_SHADOW_RUNS`),
+  `HTTP_CACHE_MAX_BYTES` (`FIRE3D_CACHE_MAX_MB`), `MODEL_COMPARE_TTL_S`, `SECRETS` (PLAN-7 §4.5).
+
+### 18.2 Routes and command line
+
+- `GET /api/weather-models` → `WeatherModelsResponse`.
+- `GET /api/incidents/{id}/model-compare` → `ModelCompareResponse` (historical: 200 `live_only`; fixtures: synthetic,
+  `source "fixture:synthetic"`; 4 requests per live fire per 6 h).
+- `GET /api/incidents/{id}/fire-weather-outlook` → `FireWeatherOutlookResponse` (same fetch and rules).
+- `GET /api/scorecard` → `Scorecard` (works with an empty or missing ledger and with `FIRE3D_LEDGER=0`).
+- `GET /api/ledger?hazard=&where=&product=&model=&kind=&limit=50&cursor=` → `LedgerListResponse`;
+  `GET /api/ledger/{record_id:path}` → `LedgerRecord` (removed records: hidden / 404).
+- `POST /api/incidents/{id}/forecast`: `ensemble` accepts `"ecmwf_aifs025"`; `"weathernext"`, `"weathernext3"` stay 422.
+- Routers `backend/fire3d/api/weather_models.py` and `backend/fire3d/api/ledger.py` are mounted (empty) by
+  `backend-foundations`; later roles add routes there and never edit `api/app.py`.
+- CLI: `fire3d.cli cache trim`; `fire3d.cli ledger backfill | status [--reindex] | thin | remove --provider <id>`.
+- Run warnings (exact text PLAN-7 §6.1): `ANCHOR_RRFS_USED`, `ANCHOR_GFS_ONLY`, `AIFS_NOTE`; reasons
+  `COMPARE_LIVE_ONLY`, `COMPARE_MODEL_UNAVAILABLE`, `COMPARE_OUT_OF_REACH`, quota as §14.12.2. In
+  `backend/fire3d/weather/copy.py`.
+
+### 18.3 URL parameters
+
+- **Pages:** `page=scorecard | glossary`, with `term=<glossary id>`, `model=<registry id>`, `tab=fires | floods |
+  weather`. Opening a page pushes a history entry (`HistoryEntryState.page`); Back or Esc closes it; every other
+  parameter is kept. Unknown values are ignored. `web/src/state/page.ts`.
+- **Exact-view links** (read once, then dropped from the address bar, as `view` and `sel` are): `shared=<ms>` (shows the
+  banner), `run=<run_id>`, `fstep=<pass key>`, `lyr=<key,-key,…>` (only differences from the view's defaults:
+  `MapLayerKey` for fires, `FloodLayerKey` for floods). Written together with the existing `ws`, `preset`, `persp`,
+  `basemap`, `units`, `hazard`, `incident` / `flood`, `mode`, `view`, `t` (always for a fire) and `sel` (privacy rule
+  of 18.0). `web/src/share/exactView.ts` (`buildExactViewUrl`, `parseExactView`, `applyExactView`); `state/runtime.ts`
+  `shareUrl()` becomes a wrapper.
+
+### 18.4 Web modules other roles use
+
+- **Hazards:** `web/src/hazards/table.ts` (`HazardDef`, `HAZARDS`, `DEFAULT_HAZARD`, `hazardDef`; pure data) and
+  `web/src/hazards/openEvent.ts` (`OpenEvent`, `eventOf`, `openEvent`, `useOpenEvent`, `closeOthers`). No code outside
+  `src/hazards/**` and tests compares a hazard or open event to `'fire'` / `'flood'`. `web/src/map/mapModules.ts`
+  (`MAP_CLICK_ORDER`, `routeClick`).
+- **Pages:** `web/src/ui/page/PageHost.tsx` (mounted once in `App.tsx`; the app beneath is `inert`), `PageFrame({ title,
+  subtitle?, children })` (h1 focused on open, back button, the two fixed lines), `ui/page/pages.ts` (lazy page map).
+- **Menu and slots:** `web/src/ui/menu/AppMenu.tsx` (mounted in every map chrome and both Forensic headers),
+  `appMenuState.ts` (`useAppMenu`: `panel`, `openPanel`, `closePanel`), item files `ShareItem`, `GlossaryItem`,
+  `ScorecardItem`, `DataHealthItem` (`({ onDone }) => ReactNode | null`), `ui/share/SharedViewBanner.tsx` (`where:
+  'map' | 'forensic'`), `ui/health/DataHealthPanel.tsx`, `ui/scorecard/ScorecardPage.tsx`,
+  `ui/glossary/GlossaryPage.tsx`. Stubs by `web-foundations`; each is then owned by the role in PLAN-7 §5.3.
+- **Glossary and cards:** `<Term id>…</Term>`, `withTerms(text)` (never inside `data-verbatim`),
+  `<LayerInfoButton layer label />`, `LayerInfoCard` with tabs from `layerInfoTabs(layer)` ("How to read"; "Source"
+  added by `web-data-health`). Terms `ui/glossary/glossaryTerms.ts`; card lines `ui/layerinfo/howToRead.ts`.
+- **Odds:** `OddsDots({ k, n, stops?, size? })` in `web/src/ui/odds/`.
+- **Models:** `web/src/api/models.ts` (`getWeatherModels`, `getModelCompare`, `getFireWeatherOutlook`),
+  `web/src/models/registry.ts` (`useWeatherModels`, `modelStatusTag`), `web/src/ui/models/` (`ModelCompare`,
+  `OutlookStrip`, `OfficialFireWeatherBlock`).
+- **Scorecard:** `web/src/api/ledger.ts` (`getScorecard`, `getLedger`, `getLedgerRecord`), `web/src/state/scorecard.ts`.
+- **Data health:** `web/src/ui/health/healthModel.ts` (rows from the existing status clients; no new route).
+
+### 18.5 Where things mount
+
+PLAN-7 §5.5 is the table. In short: AppMenu everywhere (Scorecard item not in Public); AIFS choice in Forensic's
+Analysis tab only; the "In testing: not yet scored" tag in Command's run list and readout and Forensic's run list; "Do
+the weather models agree?", the official fire-weather block and the model outlook in Command's Analysis drawer and
+Forensic's Analysis tab; odds dots in Command's readout and Forensic's hover; the shared-view banner top centre (map)
+and at the top of Forensic; dotted terms and layer "i" cards in all three views; data health in all three (model rows
+hidden in Public). Nothing about AIFS, and no model output, in Public. Phones and reduced motion: PLAN-7 §5.6.
+
+### 18.6 Strings files (exact text: PLAN-7 §6)
+
+`backend/fire3d/weather/copy.py` and `weather/registry.py` (labels, notes, credits, run warnings, reasons),
+`backend/fire3d/ledger/cards.py` (model cards), `web/src/ui/models/modelCopy.ts`, `web/src/ui/odds/oddsCopy.ts`,
+`web/src/share/shareCopy.ts`, `web/src/ui/scorecard/scorecardCopy.ts`, `web/src/ui/glossary/glossaryTerms.ts`,
+`web/src/ui/layerinfo/howToRead.ts`, `web/src/ui/health/healthCopy.ts`; the two AIFS entries of `web/src/ui/options.ts`
+and the AIFS case of `lib/plainLanguage.ts` `ensemblePhrase`.
+
+### 18.7 As built
+
+One note per role, appended as each finishes: `docs/redesign/contract7/backend-foundations.md`,
+`web-foundations.md`, `backend-ai-weather.md`, `web-glossary-cards.md`, `web-odds-links.md`, `backend-ledger.md`,
+`web-model-compare.md`, `web-data-health.md`, `web-scorecard.md`; the orchestrator adds `final-check.md` and the
+README paragraphs (the AI weather choice and its credit, the forecast record and its backup advice, the glossary).
+Report: `docs/redesign/reports/final-verification-7.json`.

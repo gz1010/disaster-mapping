@@ -1,0 +1,50 @@
+{
+  "role": "planner",
+  "brief": 7,
+  "summary": "Planner for brief 7 (fix first, free AI weather, a forecast record, a UI that explains itself). Wrote docs/redesign/PLAN-7.md: goals for P0, P1, the smallest P2 and P4; 13 decisions (D1-D13); the weather-model registry rows; the HRRR -> RRFS -> GFS anchor fallback; the secrets table and cache cap; the AIFS, comparison and outlook design; the ledger with hooks, storage layout, caps, removal by provider, shadow-first statuses, promotion log and model cards; the exact data contract (Python and TypeScript shapes, routes, config flags, URL parameters); every new user-facing string verbatim; mounts per view (no model output and nothing about AIFS in Public); phones and reduced motion; nine build roles with owned files, milestones, tests, hours and ports; the two-at-a-time schedule; risks; the final-check screenshot list. Appended section 18 (Brief 7 interfaces) to docs/redesign/CONTRACT.md in the form of section 17. Made two polite live Open-Meteo requests (plus one retry after a proxy reset) and saved both answers as test samples.",
+  "files": [
+    "docs/redesign/PLAN-7.md",
+    "docs/redesign/CONTRACT.md (section 18 appended after section 17)",
+    "docs/redesign/audit-7/samples/open-meteo-hrrr-rrfs-2026-12-10.json",
+    "docs/redesign/audit-7/samples/open-meteo-aifs-ensemble-2026-12-10.json",
+    "docs/redesign/reports/brief7-planner.json"
+  ],
+  "verification": {
+    "gates": "Not run: documentation-only change (no code edited).",
+    "code_facts": "Every path, line number and count in PLAN-7 section 1.2 was re-checked against b9001f2 on 2026-12-10 (grep / sed); every file named in a role's owns list that already exists was checked to exist.",
+    "ownership": "Every unordered pair of roles with no dependency path between them was checked to have disjoint owned files (PLAN-7 Appendix A); shared files are handed over along depends_on edges.",
+    "live_checks": [
+      "2026-12-10 16:0x UTC: read open-meteo.com/en/docs/gfs-api and open-meteo.com/en/docs/historical-forecast-api (documentation pages).",
+      "16:08:19 UTC: api.open-meteo.com/v1/forecast (34.2 N 118.1 W, 7 hourly variables, models=gfs_hrrr,ncep_rrfs_conus,gfs_seamless, past_days=1, forecast_days=4): connection reset by the proxy, no answer.",
+      "16:08:49 UTC: the same request once more after 4 s: HTTP 200, 14,401 bytes, saved.",
+      "16:09:32 UTC: ensemble-api.open-meteo.com/v1/ensemble (same point, models=ecmwf_aifs025, forecast_days=10): HTTP 200, 340,831 bytes, saved.",
+      "No key was sent; no other request was made; no server was started."
+    ],
+    "secrets": "No secret read, printed or written. Nothing under data/ or .env staged."
+  },
+  "hrrr_finding": "On 2026-12-10 16:08:49 UTC Open-Meteo still served models=gfs_hrrr (85 hourly values, Dec 9 00Z to Dec 12 12Z, 45 h ahead, all 7 variables incl. gusts). ncep_rrfs_conus also answered (115 values to Dec 13 18Z, 75 h ahead, all 7 variables). Over the 85 common hours at one Southern California point RRFS differed from HRRR by 1.25 C, 14.4 humidity points (RRFS 14.0 points wetter on average), 1.16 m/s wind and 1.34 m/s gusts. Open-Meteo's U.S. models page now labels HRRR 'Discontinues with future RRFSv2 release' (no date), NAM 'Discontinued 2026-11-01', and asks users to migrate to RRFS; the Historical Forecast page lists no RRFS archive, so an RRFS hindcast on the 2025 test fires is not possible.",
+  "contract_deviations": [],
+  "decisions_needed": [],
+  "known_issues": [
+    "The RRFS comparison is one point over 3.5 days; it is evidence against a silent switch, not a skill test (PLAN-7 D3).",
+    "ncep_rrfs_north_america and ncep_rrfs_conus_15min were not requested; only ncep_rrfs_conus was tested.",
+    "The ECMWF credit text in PLAN-7 section 6.1 is from the audit research; backend-ai-weather confirms it on ECMWF's licence page (one read) and the registry follows that page.",
+    "Glossary official links (NWS and NWCG glossaries) were not opened by the planner; web-glossary-cards opens each once and drops any that fail.",
+    "The finish estimate uses the brief 5/6 calibration (about 0.5 of plan hours) and assumes the build starts about 18:00 UTC Dec 10."
+  ],
+  "risks": [
+    "HRRR stops on Open-Meteo during the build: the RRFS fallback is the plan (R1).",
+    "Open-Meteo refuses the shared cloud address: tests use the recorded samples and fixture synthetic answers (R3).",
+    "Shared web files (chromes, App.tsx, LayersPanel.tsx, the contract triple): web-foundations mounts slots up front and depends_on orders every handover (R11).",
+    "The 31-line hazard refactor must not change behaviour: no existing test expectation may change (R12)."
+  ],
+  "notes_for_integrator": [
+    "Run order (two at a time): A: backend-foundations -> backend-ai-weather -> backend-ledger -> web-data-health; B: web-foundations -> web-glossary-cards -> web-odds-links -> web-model-compare -> web-scorecard (PLAN-7 section 8).",
+    "backend-foundations M1 (contracts) is the signal for web roles that import brief-7 types; web-model-compare switches from fixtures to real routes after 'backend-ai-weather: M2 routes', web-scorecard after 'backend-ledger: M4'.",
+    "README.md is the orchestrator's: add the AI weather choice and the ECMWF credit, the RRFS fallback, the forecast record (location, cap, backup advice) and the glossary.",
+    "Run 'uv run python -m fire3d.cli ledger backfill' on the fixtures before the scorecard screenshots.",
+    "Reviewer ports 8731-8732 / 5211-5212; integration and final check 8733 / 5213.",
+    "Final-check screenshot list: PLAN-7 section 10."
+  ],
+  "screenshots": []
+}
