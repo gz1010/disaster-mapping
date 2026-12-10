@@ -22,11 +22,13 @@ import { useOpenEvent } from './hazards/openEvent'
 import { byHazard, hazardDef, type Hazard } from './hazards/table'
 import { useFlood } from './state/flood'
 import { applyTimeWhenReady, floodParam, linkWithBothUrl, useHistorySync } from './state/history'
+import { pageOpen } from './state/page'
 import { readUrlParams, useFloodPolling, useHotkeys, useLivePolling, usePlayback, useUrlSync } from './state/runtime'
 import { useStore } from './state/store'
 import { useWorkspace, useWorkspaceUrlSync, type PanelKey } from './state/workspace'
 import { Spinner } from './ui/controls'
 import { ErrorBanner, ForecastPill, StatusOverlay, Toasts } from './ui/Overlays'
+import { PageHost } from './ui/page/PageHost'
 import { TooltipLayer } from './ui/Tooltip'
 // Public/Command: the map, its atmosphere and the chromes (brief 4, CONTRACT §15.2)
 import { ExtrasSync } from './extras/ExtrasSync'
@@ -118,23 +120,29 @@ export default function App() {
   useHotkeys()
   useDocumentTitle()
   useWorkspaceAttributes()
-  if (workspace === 'forensic')
-    return (
-      <Suspense
-        fallback={
-          <div className="app">
-            <div className="scene-placeholder">
-              <span className="mono muted">
-                <Spinner size={12} /> loading Forensic workspace…
-              </span>
+  return (
+    <>
+      {workspace === 'forensic' ? (
+        <Suspense
+          fallback={
+            <div className="app">
+              <div className="scene-placeholder">
+                <span className="mono muted">
+                  <Spinner size={12} /> loading Forensic workspace…
+                </span>
+              </div>
             </div>
-          </div>
-        }
-      >
-        <ForensicWorkspace />
-      </Suspense>
-    )
-  return <MapWorkspace />
+          }
+        >
+          <ForensicWorkspace />
+        </Suspense>
+      ) : (
+        <MapWorkspace />
+      )}
+      {/* brief 7: a full page (?page=) over both workspaces, through a portal on document.body (ui/page/PageHost.tsx) */}
+      <PageHost />
+    </>
+  )
 }
 
 const SHEETS: PanelKey[] = ['updates', 'layers', 'analysis']
@@ -183,8 +191,9 @@ function useEscapeClosesDrawers(narrow: boolean) {
     })
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return
-      // an open popover handles its own Escape; so does a profile path being drawn (useHotkeys stops it first)
-      if (document.querySelector('.popover') || useStore.getState().drawingPath) return
+      // an open popover handles its own Escape; so does a profile path being drawn (useHotkeys stops it first) and a
+      // full page (brief 7: Esc closes the page, ui/page/PageHost.tsx)
+      if (document.querySelector('.popover') || useStore.getState().drawingPath || pageOpen()) return
       const t = e.target as HTMLElement | null
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
       const ws = useWorkspace.getState()
@@ -203,12 +212,13 @@ function useEscapeClosesDrawers(narrow: boolean) {
 }
 
 /** Escape closes an open fire card first (capture phase, ahead of the drawers' handler). It leaves Escape to an open
- *  popover and to text fields. */
+ *  popover, to text fields and to a full page. */
 function useEscapeClosesFireCard() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return
-      if (useWorkspace.getState().fireCardId == null || document.querySelector('.popover')) return
+      // brief 7: never under a full page (this capture handler runs before the page's own Esc)
+      if (useWorkspace.getState().fireCardId == null || document.querySelector('.popover') || pageOpen()) return
       const t = e.target as HTMLElement | null
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
       useWorkspace.getState().setFireCard(null)

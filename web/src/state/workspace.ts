@@ -19,6 +19,7 @@ import { DEFAULT_HAZARD, eventOf, HAZARDS, hazardDef, parseHazard } from '../haz
 import { useMapRuntime } from '../map/mapStore'
 import { readZoomDimming, writeZoomDimming } from '../map/zoomDimming'
 import type { OverviewFilter } from './overview'
+import { registerUrlFlush } from './page'
 import { useStore } from './store'
 
 export type Workspace = 'map' | 'forensic'
@@ -441,9 +442,16 @@ export function useWorkspaceUrlSync(enabled: boolean): void {
     const unsub = useWorkspace.subscribe((s, p) => {
       if (s.workspace !== p.workspace || s.preset !== p.preset || s.perspective !== p.perspective || s.basemapPick !== p.basemapPick || s.units !== p.units || s.hazard !== p.hazard) schedule()
     })
+    // brief 7: a page about to push its entry writes the pending change first (state/page.ts)
+    const unflush = registerUrlFlush(() => {
+      if (timer === undefined) return
+      window.clearTimeout(timer)
+      write()
+    })
     schedule()
     return () => {
       unsub()
+      unflush()
       if (timer !== undefined) window.clearTimeout(timer)
     }
   }, [enabled])

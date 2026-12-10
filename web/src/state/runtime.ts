@@ -7,6 +7,7 @@ import type { Mode } from '../api/types'
 import { useHazardActive } from '../hazards/openEvent'
 import { useFlood } from './flood'
 import { getSlot } from './floodCatalog'
+import { pageOpen, registerUrlFlush } from './page'
 import { popoverOpen, rotationKey, runRotationKey } from './rotation'
 import { defaultTimeFor, getTimeBounds, useStore } from './store'
 
@@ -172,9 +173,16 @@ export function useUrlSync(enabled: boolean): void {
     const unsub = useStore.subscribe((s, p) => {
       if (s.incidentId !== p.incidentId || s.mode !== p.mode || s.timeMs !== p.timeMs || s.manifest !== p.manifest) schedule()
     })
+    // brief 7: a page about to push its entry writes the pending time first (state/page.ts)
+    const unflush = registerUrlFlush(() => {
+      if (timer === undefined) return
+      window.clearTimeout(timer)
+      write()
+    })
     schedule()
     return () => {
       unsub()
+      unflush()
       if (timer !== undefined) window.clearTimeout(timer)
     }
   }, [enabled])
@@ -188,11 +196,13 @@ function isTypingTarget(el: EventTarget | null): boolean {
 
 /** Shortcuts: H panels, Space play/pause, ←/→ step 1 h (Shift 6 h), Esc stops path drawing, Q / E turn the visible
  *  view 15° left / right and N puts north up (brief 4; state/rotation.ts routes them to the map or the Forensic camera;
- *  not while a popover is open). Ignored while typing; Space/arrows only act when focus is not on another control. */
+ *  not while a popover is open). Ignored while typing and while a full page is open; Space/arrows only act when focus
+ *  is not on another control. */
 export function useHotkeys(): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return
+      // brief 7: none while a full page covers the app (state/page.ts)
+      if (e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target) || pageOpen()) return
       const s = useStore.getState()
       const onControl = (e.target as HTMLElement | null)?.closest?.('button, [role="slider"], a, [tabindex]') != null
       const turn = rotationKey(e)

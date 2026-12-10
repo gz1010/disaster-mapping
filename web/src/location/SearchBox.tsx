@@ -19,6 +19,7 @@ import { distanceM, formatLat, formatLon, parseLatLonDetailed, type ParsedLatLon
 import { distance } from '../lib/plainLanguage'
 import { pickFire } from '../state/fireCard'
 import { pickFlood, useFlood } from '../state/flood'
+import { pageOpen } from '../state/page'
 import { useStore } from '../state/store'
 import { useWorkspace, type PanelKey } from '../state/workspace'
 import { addressDetails, addressRange, prettyAddress, useAddressDetails } from './addressStore'
@@ -146,7 +147,8 @@ export function SearchBox({ variant = 'panel' }: { variant?: SearchBoxVariant } 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
-      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return
+      // brief 7: not under a full page (state/page.ts)
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || pageOpen()) return
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
       inputRef.current?.focus()
       e.preventDefault()

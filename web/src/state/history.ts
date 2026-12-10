@@ -11,22 +11,29 @@
 // crossingHazard), so fire → flood and flood → fire are one entry each and Back crosses back. A flood that is no longer
 // listed (404), a lists outage (503) and an alias answer (the canonical id) replace the entry. Back / Forward apply the
 // entry's flood and its hazard (?hazard=flood) too.
+// Brief 7 (PLAN-7 §5.2): a full page (?page=, state/page.ts) is an entry of its own. Back / Forward over a step that
+// only opens or closes a page keep the view (no event, time or workspace change); opening another event from a page
+// drops the page (the event's new entry has none); a replaced entry keeps its page marker.
 import { useEffect } from 'react'
+import { DEFAULT_HAZARD, type Hazard } from '../hazards/table'
 import { useFlood } from './flood'
 import { isCrossingHazard, isReplacingHistory } from './floodNav'
+import { applyPageLocation, dropPage, pageUrl, pushedPageOf, type PageId } from './page'
 import { readUrlParams } from './runtime'
 import { useStore } from './store'
-import { parseWorkspaceParams, useWorkspace } from './workspace'
+import { parseWorkspaceParams, useWorkspace, type Workspace } from './workspace'
 
 /** history.state of the entries Disaster Mapping writes. `fromOverview`: pushed when a fire was opened from the overview, so
  *  "All fires" can go back instead of stacking another overview entry. Brief 5: true only when no event at all (fire or
  *  flood) was open just before, so the back buttons never go Back to the other hazard's event (review WFO-R1). `flood`:
- *  the open flood; optional, so entries written before brief 5 still parse. */
+ *  the open flood; optional, so entries written before brief 5 still parse. Brief 7: `page`, set only on the entry a
+ *  page pushed (state/page.ts); optional, so entries written before brief 7 still parse. */
 export interface HistoryEntryState {
   fire3d: 1
   incident: string | null
   flood?: string | null
   fromOverview: boolean
+  page?: PageId | null
 }
 
 export function isHistoryEntry(v: unknown): v is HistoryEntryState {
@@ -105,6 +112,36 @@ export function applyTimeWhenReady(id: string, t: number): () => void {
 
 let pendingTime: (() => void) | null = null
 
+/** What the open view is: its event, workspace and listed hazard. */
+export interface ViewNow {
+  incident: string | null
+  flood: string | null
+  workspace: Workspace
+  hazard: Hazard
+}
+
+/** The entry in `search` shows the view `now` (same event, workspace and listed hazard): Back / Forward over a page step
+ *  then change nothing else. A missing ?ws= is the current workspace; a missing ?hazard= lists the event's hazard (fires
+ *  for none). */
+export function sameView(search: string, now: ViewNow): boolean {
+  const ws = parseWorkspaceParams(search)
+  if (incidentParam(search) !== now.incident || floodParam(search) !== now.flood) return false
+  if ((ws.workspace ?? now.workspace) !== now.workspace) return false
+  return now.incident != null || now.flood != null || (ws.hazard ?? DEFAULT_HAZARD) === now.hazard
+}
+
+/** Write an event's entry. A push (another event opened) drops an open page: the new entry has none. A replacement
+ *  keeps the page and its marker (a page's own entry stays its own). */
+function writeEntry(write: 'push' | 'replace', state: HistoryEntryState, url: string): void {
+  if (write === 'push') {
+    dropPage()
+    window.history.pushState(state, '', pageUrl(new URL(url, window.location.href).href, { page: null, params: {} }))
+    return
+  }
+  const page = pushedPageOf(window.history.state)
+  window.history.replaceState(page ? { ...state, page } : state, '', url)
+}
+
 /** Back / Forward: make the stores match the address bar's entry. */
 export function applyLocation(): void {
   pendingTime?.()
@@ -116,7 +153,7 @@ export function applyLocation(): void {
   const flood = floodParam(window.location.search)
   if (!q.incident) {
     // the entry's hazard (?hazard=flood, or its open flood); an entry without one lists fires
-    const hz = parseWorkspaceParams(window.location.search).hazard ?? 'fire'
+    const hz = parseWorkspaceParams(window.location.search).hazard ?? DEFAULT_HAZARD
     if (flood) {
       if (flood !== useFlood.getState().floodId) void useFlood.getState().openFlood(flood, { source: 'history' })
       return
@@ -167,8 +204,7 @@ export function installHistorySync(): () => void {
     if (write === 'none') return
     const url = navigationUrl(window.location.href, s.incidentId, useFlood.getState().floodId != null)
     const state: HistoryEntryState = { fire3d: 1, incident: s.incidentId, flood: null, fromOverview: write === 'push' && p.incidentId == null && s.incidentId != null && !fromEvent }
-    if (write === 'push') window.history.pushState(state, '', url)
-    else window.history.replaceState(state, '', url)
+    writeEntry(write, state, url)
   })
   const unsubFlood = useFlood.subscribe((s, p) => {
     if (s.floodId === p.floodId) return
@@ -184,10 +220,14 @@ export function installHistorySync(): () => void {
     if (write === 'none') return
     const url = floodNavigationUrl(window.location.href, s.floodId)
     const state: HistoryEntryState = { fire3d: 1, incident: null, flood: s.floodId, fromOverview: write === 'push' && p.floodId == null && s.floodId != null && !fromEvent }
-    if (write === 'push') window.history.pushState(state, '', url)
-    else window.history.replaceState(state, '', url)
+    writeEntry(write, state, url)
   })
-  const onPop = () => applyLocation()
+  const onPop = () => {
+    const now = { incident: useStore.getState().incidentId, flood: useFlood.getState().floodId, workspace: useWorkspace.getState().workspace, hazard: useWorkspace.getState().hazard }
+    // a step that only opened or closed a page keeps the view: no event, time or workspace change
+    if (applyPageLocation() && sameView(window.location.search, now)) return
+    applyLocation()
+  }
   window.addEventListener('popstate', onPop)
   return () => {
     unsub()

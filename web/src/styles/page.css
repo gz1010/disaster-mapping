@@ -1,0 +1,154 @@
+/* Full pages over the app (brief 7, PLAN-7 §5.2 and §5.6; ui/page/PageHost.tsx, PageFrame.tsx).
+   The layer covers the whole window at --z-popover: a popover opened from the page (appended later to body) stacks
+   above it, and so do toasts and tooltips. The header is sticky (52 px) with a 44 px back button; the body is at most
+   880 px wide with 16 px side gutters on phones and never scrolls sideways (a wide table scrolls inside its own box).
+   The page slides in a little and fades, only when the reader has not asked for reduced motion. */
+
+.page-layer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-popover);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bg-0);
+  background-image: var(--bg-gradient);
+  color: var(--text-body);
+  font-family: var(--font-ui);
+  outline: none;
+}
+
+.page-layer:focus-visible {
+  box-shadow: none;
+}
+
+.page-frame {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.page-hdr {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 52px;
+  padding: 0 16px;
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.page-back {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px 0 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: 500 13px / 1 var(--font-ui);
+  cursor: pointer;
+}
+
+.page-back:hover {
+  background: var(--surface-3);
+  border-color: var(--hairline-strong);
+}
+
+.page-back:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.page-title {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font: 600 17px / 1.25 var(--font-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* the h1 takes focus on open so screen readers start at the title; it is not a control, so no focus ring */
+.page-title:focus,
+.page-title:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.page-body {
+  flex: 1 0 auto;
+  width: 100%;
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 20px 24px 32px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.page-subtitle {
+  margin: 0 0 20px;
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.page-stub,
+.page-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--text-3);
+}
+
+.page-foot {
+  display: flex;
+  justify-content: center;
+  padding: 12px 16px 20px;
+}
+
+.page-fixed {
+  text-align: center;
+}
+
+@media (max-width: 760px) {
+  .page-hdr {
+    gap: 10px;
+    padding: 0 12px 0 8px;
+  }
+
+  .page-back {
+    padding: 0 12px 0 8px;
+  }
+
+  .page-title {
+    font-size: 16px;
+  }
+
+  .page-body {
+    padding: 16px 16px 28px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .page-layer {
+    animation: page-in 180ms var(--ease) both;
+  }
+
+  @keyframes page-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+}
