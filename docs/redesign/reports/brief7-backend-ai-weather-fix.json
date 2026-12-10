@@ -1,0 +1,138 @@
+{
+  "role": "backend-ai-weather-fix",
+  "brief": 7,
+  "status": "done",
+  "summary": "All 7 review findings on backend-ai-weather were verified and fixed (3 minor, 4 nits); none left. R1: a run whose own start lies before an ensemble's first value (an AIFS back-test) now falls back to perturbed members with the usual warning and a plain reason (ENSEMBLE_STARTS_AFTER_RUN), so only spin-up hours are ever held; SPEC and the source docstring call AIFS's missing past hours an assumption. R2: comparison requests are 12 days for ensembles and 5 for anchors (Open-Meteo counts from 00 UTC), so a fetch served up to 12 h late still covers 240 h and RRFS's 84 h; the out-of-reach sentence appears only when the model's own reach ends its values. R3: the ensemble's control-run warnings skip hours before its first value, use the registry label and say 'interpolated' only between values; fallback warnings name the model once by its label. R4: 'disagree' is decided on the served, rounded values. R5: an empty HRRR answer has its own sentence. R6: the after_fetch hook is guarded. R7: fixture answers keep expires_ms = fetched_ms + 6 h, equal to the committed example.",
+  "commits": [
+    "ddb94e7 brief 7 backend-ai-weather-fix: R1 back-tests before an ensemble's first value use perturbed members; R3 plain ensemble warnings",
+    "42d74a3 brief 7 backend-ai-weather-fix: R2 comparison windows and the out-of-reach rule; nits R4-R7",
+    "dda5edf brief 7 backend-ai-weather-fix: wording guard for the new strings; screenshot of the plain fallback warning",
+    "(final) brief 7 backend-ai-weather-fix: review Fixes section and report"
+  ],
+  "files": [
+    "backend/fire3d/build/weather_bundle.py",
+    "backend/fire3d/sources/weather.py",
+    "backend/fire3d/weather/compare.py",
+    "backend/fire3d/weather/copy.py",
+    "backend/tests/test_aifs_ensemble.py",
+    "backend/tests/test_weather_compare.py",
+    "backend/tests/test_weather_source.py",
+    "SPEC.md",
+    "docs/redesign/contract7/backend-ai-weather.md",
+    "docs/redesign/reviews-7/backend-ai-weather.md",
+    "docs/redesign/shots-7/backend-ai-weather-fix/forensic-analysis-fallback-warning.png",
+    "docs/redesign/reports/brief7-backend-ai-weather-fix.json"
+  ],
+  "findings": [
+    {
+      "id": "R1",
+      "severity": "minor",
+      "verified": true,
+      "outcome": "fixed",
+      "commit": "ddb94e7",
+      "what": "member_weathers falls back to perturbed members when first_value_ms > floor_hour(start); reason ENSEMBLE_STARTS_AFTER_RUN; SPEC 8.4 and docstring reworded as an assumption",
+      "tests": [
+        "test_back_test_starting_before_the_first_value_uses_perturbed_members",
+        "test_a_start_at_the_first_value_still_uses_the_ensemble"
+      ]
+    },
+    {
+      "id": "R2",
+      "severity": "minor",
+      "verified": true,
+      "outcome": "fixed",
+      "commit": "42d74a3",
+      "what": "ENSEMBLE_FORECAST_DAYS 12, ANCHOR_FORECAST_DAYS 5 (RRFS was cut by the 4-day window after 11 UTC); out-of-reach sentence only when reach_ended (ModelSeries.answer_end_ms)",
+      "tests": [
+        "test_a_fetch_served_after_00_utc_keeps_its_last_hours",
+        "test_the_request_window_ending_never_says_out_of_reach"
+      ]
+    },
+    {
+      "id": "R3",
+      "severity": "minor",
+      "verified": true,
+      "outcome": "fixed",
+      "commit": "ddb94e7",
+      "what": "_ensemble_hole_notes: leading hours not counted, interior 'interpolated in time', trailing 'its last value was repeated'; registry label everywhere in ensemble warnings; last_error is the bare reason; finalize_fields(report_holes=False)",
+      "tests": [
+        "test_aifs_run_end_to_end (no raw id, no 'interpolated')",
+        "test_no_past_hours_are_held_and_reported",
+        "test_ensemble_hole_notes_name_only_hours_after_the_first_value"
+      ]
+    },
+    {
+      "id": "R4",
+      "severity": "nit",
+      "verified": true,
+      "outcome": "fixed",
+      "commit": "42d74a3",
+      "what": "disagree decided on values rounded as served",
+      "tests": [
+        "test_disagree_is_decided_on_the_served_values"
+      ]
+    },
+    {
+      "id": "R5",
+      "severity": "nit",
+      "verified": true,
+      "outcome": "fixed",
+      "commit": "42d74a3",
+      "what": "COMPARE_ANCHOR_EMPTY / COMPARE_ANCHOR_REPLACED for an empty HRRR answer",
+      "tests": [
+        "test_rrfs_only_when_hrrr_is_empty"
+      ]
+    },
+    {
+      "id": "R6",
+      "severity": "nit",
+      "verified": true,
+      "outcome": "fixed",
+      "commit": "42d74a3",
+      "what": "after_fetch guarded with try/except and a masked log line",
+      "tests": [
+        "test_a_failing_after_fetch_hook_breaks_nothing"
+      ]
+    },
+    {
+      "id": "R7",
+      "severity": "nit",
+      "verified": true,
+      "outcome": "fixed",
+      "commit": "42d74a3",
+      "what": "fixture expires_ms stays fetched_ms + 6 h; memory cache uses Fetch.cache_until_ms on the clock",
+      "tests": [
+        "test_fixture_answers_keep_their_own_times"
+      ]
+    }
+  ],
+  "verification": {
+    "backend_pytest": "cd backend && uv run pytest -q: 1635 passed, 9 skipped (the skips need real bundles or fixture-east)",
+    "web_typecheck": "exit 0",
+    "web_lint": "exit 0; 55 warnings, all in src/scene (baseline); none added",
+    "web_test": "170 files; 2163 passed, 3 skipped",
+    "web_build": "exit 0",
+    "examples": "uv run python -m fire3d.weather.examples: no byte changed; test_model_fixtures passes",
+    "api_e2e": "uvicorn on 8739 (FIRE3D_LIVE=0): weather-models 200 'public, max-age=3600' 6 rows; fixture-live model-compare 200 no-cache ok, 10 days, expires_ms - fetched_ms = 6 h and equal to the committed example, only HRRR carries the out-of-reach sentence; outlook 200 ok 10 days; fixture-demo live_only; unknown id 404. Then API (scratch data folder) on 8739 and web on 5219 for the screenshot; both stopped by PID and ports confirmed closed.",
+    "live_requests": "1 attempt: the AIFS ensemble check with past_days=3 (PLAN-7 7.3 allows it) through om_request. Open-Meteo answered with its daily-limit refusal (HTTP 429) to this cloud computer's shared address; no further request was made. Whether AIFS has past hours is still unverified; SPEC and the docstring say 'assumed'.",
+    "secret_leak_scan": "count-only: FIRMS_MAP_KEY (set) 0 hits in the diffs of this role's commits, the server logs and the as-built note; EARTHDATA_TOKEN not set",
+    "name_scan": "0 'FireTrace', 0 Google, 0 banned words in the added lines; the neutral-wording test now covers ENSEMBLE_STARTS_AFTER_RUN, COMPARE_ANCHOR_EMPTY, COMPARE_ANCHOR_REPLACED"
+  },
+  "screenshots": [
+    "docs/redesign/shots-7/backend-ai-weather-fix/forensic-analysis-fallback-warning.png"
+  ],
+  "contract_deviations": [
+    "None in the contract shapes (contracts.py, types.ts, modelTypes.ts unchanged).",
+    "Three plain-words strings added to weather/copy.py: ENSEMBLE_STARTS_AFTER_RUN, COMPARE_ANCHOR_EMPTY, COMPARE_ANCHOR_REPLACED (recorded in contract7/backend-ai-weather.md).",
+    "Run warning wording changed: the ensemble fallback now reads '{registry label} ensemble unavailable ({reason}); using N perturbed members instead' (was the raw id, and the reason repeated 'X ensemble unavailable'). Nothing in the web parses it.",
+    "Comparison requests: forecast_days 12 (ensembles) and 5 (anchors), each still one weighted call."
+  ],
+  "known_issues": [
+    "AIFS past hours remain unverified (Open-Meteo 429 to this computer's shared address). The code is correct either way: with no past hours, spin-up hours are held and said and a start before the first value falls back; with past hours, nothing is held or said.",
+    "The screenshot shows the synthetic-fixture fallback (the fixture never asks for AIFS); the R1 'values begin after this run's start' reason is covered by tests on the recorded AIFS answer, not by a screenshot."
+  ],
+  "cross_role_requests": [
+    "backend-ledger: compare.after_fetch is now called inside try/except (a raise is logged and ignored). Fetch gained cache_until_ms (memory cache end on the clock; fixtures only) and ModelSeries gained answer_end_ms (the last hour the provider's answer covered); both additive with defaults None."
+  ],
+  "remaining_work": "None for this role. One AIFS past_days=3 request from a computer Open-Meteo does not refuse would turn the assumption into a fact."
+}

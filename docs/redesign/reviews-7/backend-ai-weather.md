@@ -226,3 +226,53 @@ Every finding has a concrete input that I ran. The repro scripts stayed in the s
 - curl against port 8741 (R7 and the route table above).
 
 Open-Meteo was never called live. Every weather request in this review went to mock transports or recorded samples.
+
+## Fixes
+
+- **Fixer role:** `backend-ai-weather-fix`, 2026-12-10. Ports: API 8739 and web 5219, both stopped by PID and
+  confirmed closed.
+- **Commits:**
+  - `ddb94e7`: R1 and R3;
+  - `42d74a3`: R2, R4, R5, R6 and R7;
+  - `dda5edf`: the wording guard for the new strings, and the screenshot;
+  - the final commit: this section and `docs/redesign/reports/brief7-backend-ai-weather-fix.json`.
+- **Result:** all 7 findings were verified and all 7 are fixed. None was left.
+
+| Finding | Verified | What was done | Tests |
+|---|---|---|---|
+| R1 (minor) | Yes, with the recorded-AIFS harness: a start 30 h before the bundle's "now" ran on the ensemble with held forecast hours. | `member_weathers` no longer uses an ensemble whose first value comes after the run's own start (`floor_hour(start)`). It falls back to perturbed members with the usual warning, and the new plain reason `ENSEMBLE_STARTS_AFTER_RUN`: "ECMWF AIFS 51 (AI) ensemble unavailable (its values begin at {time}, after this run's start at {start}); using 31 perturbed members instead". So only spin-up hours are ever held, and the F18 sentence is true as written. SPEC §8.4 and the `sources/weather.py` docstring now call AIFS's missing past hours an assumption. | `test_back_test_starting_before_the_first_value_uses_perturbed_members` (the reviewer's case, the asked member count, and a full run that is not labelled AIFS); `test_a_start_at_the_first_value_still_uses_the_ensemble` (the boundary) |
+| R2 (minor) | Yes, with `FakeOM` and a fetch at 22:10 UTC served at 01:30 UTC. | The ensembles are now asked for 12 days and the anchors for 5. Open-Meteo counts from 00 UTC, so the windows reach at least 264 h and 96 h past the fetch's hour. That covers the 240 h comparison and RRFS's 84 h, even when a fetch is served 12 h late (6 h in the disk cache plus 6 h in memory). Each request still costs one weighted call. The anchors went from 4 to 5 days for the same reason: after 11 UTC, a 4-day window cut RRFS before its own 84 h. The out-of-reach sentence is now given only when the model's own reach ended its values (`reach_ended`: its last value lies before the last hour its answer covered, kept as `ModelSeries.answer_end_ms`). | `test_a_fetch_served_after_00_utc_keeps_its_last_hours` (served 3 h, 5 h and 12 h later; the ECMWF rows are full; the sentence appears only for HRRR and for GFS 31's own 240 h); `test_the_request_window_ending_never_says_out_of_reach` (the old 11-day window: empty hours, no false sentence) |
+| R3 (minor) | Yes: every AIFS run said "ecmwf_aifs025 control: 54 of 80 h had missing values; interpolated in time". | `OpenMeteoSource.ensemble` words the control run's missing hours itself (`_ensemble_hole_notes`). Hours before its first value are not counted, because F18 covers them. Hours between values say "interpolated in time", and hours after the last value say "its last value was repeated". The registry label replaces the raw id: "ECMWF AIFS 51 (AI), control run: …". The same goes for the dropped-run and member-count lines, and for the fallback warning in `member_weathers`. `last_error` is now the bare reason, so the fallback no longer reads "X ensemble unavailable (X ensemble unavailable (…))". `finalize_fields` gained `report_holes=False` for this; the deterministic wording is unchanged. | `test_aifs_run_end_to_end` asserts that no warning has the raw id or "interpolated"; `test_no_past_hours_are_held_and_reported` asserts no warnings; `test_ensemble_hole_notes_name_only_hours_after_the_first_value`; `test_ensemble_failure_returns_none` now checks the reason text |
+| R4 (nit) | Yes, by reasoning and with a crafted fetch. | `disagree` is decided on the values as served (humidity to 1 decimal, wind and temperature to 2). Two values shown exactly a threshold apart never disagree. SPEC §5.5 says so. | `test_disagree_is_decided_on_the_served_values` (15.05 against 25.14 does not disagree; against 25.16 it does). The existing "beyond" shifts went from +0.05 to +0.15, so humidity's rounding cannot hide them. |
+| R5 (nit) | Yes. | An empty HRRR answer gets the new sentence: "NOAA HRRR (3 km) returned no forecast hours; NOAA RRFS (3 km) is shown in its place." When RRFS failed too, the last clause is left out (`COMPARE_ANCHOR_EMPTY` / `COMPARE_ANCHOR_REPLACED` in `weather/copy.py`, recorded in `contract7/backend-ai-weather.md`). | `test_rrfs_only_when_hrrr_is_empty` (both variants) |
+| R6 (nit) | Yes. | `after_fetch` is called inside `try`/`except Exception`, with a masked log line of at most 160 characters. The answer is still served and cached. backend-ledger can fill the hook as planned. | `test_a_failing_after_fetch_hook_breaks_nothing` |
+| R7 (nit) | Yes: the route's `expires_ms` was wall clock + 6 h. | A fixture answer keeps `expires_ms` = `fetched_ms` + 6 h, its own fixed time, as in the committed example. The memory entry runs on the clock through the new `Fetch.cache_until_ms`. On port 8739, the route's `expires_ms` now equals the example's. | `test_fixture_answers_keep_their_own_times` |
+
+### Checks after the fixes
+
+| Check | Result |
+|---|---|
+| `cd backend && uv run pytest -q` | 1635 passed, 9 skipped. The skips need real bundles or fixture-east. |
+| `npm run typecheck`, `npm run build` | exit 0 |
+| `npm run lint` | 55 warnings, all in `src/scene` (the baseline); 0 errors |
+| `npm test` | 170 files; 2163 passed, 3 skipped |
+| Example answers (`uv run python -m fire3d.weather.examples`) | Made again: no byte changed. `test_model_fixtures` passes. |
+| API on 8739 (`FIRE3D_LIVE=0`) | weather-models 200 with 6 rows. fixture-live compare and outlook: 200, `ok`, 10 days, `expires_ms` − `fetched_ms` = 6 h, equal to the example. Only HRRR has the out-of-reach sentence. fixture-demo is `live_only`; an unknown id gives 404. |
+| Count-only secret scan | `FIRMS_MAP_KEY` value: 0 hits in the commits' diffs, the server logs and the note. `EARTHDATA_TOKEN` is not set. |
+| Name, Google, banned words | 0 in the new lines. The neutral-wording test now covers the three new strings. |
+
+### Live check
+
+PLAN-7 §7.3 allows one AIFS request with `past_days=3`. I tried it once, through `om_request`. Open-Meteo refused it with its daily-limit answer (HTTP 429) to this cloud computer's shared address, and no other request was made.
+
+So whether AIFS has past hours is still not known, and SPEC and the docstring say "assumed". The code is right either way:
+- with no past hours, spin-up hours are held and said, and a start before the first value falls back;
+- with past hours, nothing is held and nothing is said.
+
+### Screenshot
+
+`docs/redesign/shots-7/backend-ai-weather-fix/forensic-analysis-fallback-warning.png` shows Forensic's Analysis tab, taken with `--backend swiftshader --quality low`; I looked at it.
+
+The run was made on a copy of fixture-live in a scratch data folder, so the shared fixture is untouched, and with the network refused. It is an `ecmwf_aifs025` run that fell back, because the fixture is synthetic. Its first warning now names the model in plain words: "weather: ECMWF AIFS 51 (AI) ensemble unavailable (synthetic fixture bundle); using 5 perturbed members instead". Before, it began with the raw id `ecmwf_aifs025`. The run is labelled "Perturbed HRRR" and "Experimental", and carries no AIFS note.
+
+No other UI changed. The comparison panel that will read these routes belongs to web-model-compare.
