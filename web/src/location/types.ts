@@ -24,6 +24,11 @@ export interface LocationRasters {
   arrivalP10: RasterSlot // forecast arrival quantiles (hours since forecast.time_origin_ms, NEVER = not reached)
   arrivalP50: RasterSlot
   arrivalP90: RasterSlot
+  /** Brief 7 (PLAN-7 D12): the run's count layers (uint8 members burned by start + 24 / 48 h), when the run has them.
+   *  Optional: absent or 'missing' = the run has no such layer (a run made before brief 7, or a horizon not longer than
+   *  the lead). */
+  burnedCount24h?: RasterSlot
+  burnedCount48h?: RasterSlot
 }
 
 /** Addition: what the Census Geocoder returned for an address selection (kept by location/addressStore.ts). */
@@ -151,6 +156,14 @@ export type ForecastCheck =
       burnProbability: { state: 'value'; fraction: number } | { state: 'nodata' }
       /** Addition: members that burned it (fraction x members) when that is a whole number, else null. */
       burnedMembers: number | null
+      /** Brief 7 (D12): the run's count layers at the point, one per layer the run has (lead 24 / 48 h), each with the
+       *  exact count there (null: no value, still loading, failed, or not a whole number of members). */
+      leadCounts: { leadH: number; count: number | null }[]
+      /** Brief 7: the run has count layers at all (runs made before brief 7 have none). */
+      countLayers: boolean
+      /** Brief 7: the registry id of the run's anchor weather (hrrr | rrfs_conus | gfs_seamless), null when the run does
+       *  not say (older runs). */
+      anchor: string | null
       /** Arrival-time quantiles across members (not scenarios; P90 is not a "worst case"). */
       arrival: { p10: ArrivalQuantile; p50: ArrivalQuantile; p90: ArrivalQuantile }
       /** At timeMs: the largest K in {10, 50, 90} with arrival_pK <= timeMs, i.e. at least K % of members had reached

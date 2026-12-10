@@ -4,6 +4,9 @@
 // slope, canopy. Hidden while dragging or during camera animations. Values refresh when the cursor, the camera or
 // the timeline (>= 10 min of simulation time) change. Brief 2 (O-R7): a click (not a drag) on the terrain selects that
 // point for the map's location card (useWorkspace.selection, drawn by overlays/SelectionPin).
+// Brief 7 (PLAN-7 D12, §5.6): the probe also carries the exact count of runs that burned the pixel by the end of the run
+// (nearest pixel, never interpolated; null when not a whole number) for the hover's odds dots. Touch has no hover: a tap
+// keeps the readout at the tapped spot (the same strip) until the next touch or a camera move.
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
@@ -11,6 +14,7 @@ import { localToLonLat, raycastHeightfield, sampleBilinear, sampleNearest, slope
 import { NEVER_THRESHOLD } from '../../lib/raster'
 import { useStore } from '../../state/store'
 import { useWorkspace } from '../../state/workspace'
+import { exactCount } from '../../ui/odds/odds'
 import type { IncidentAssets } from '../assets'
 import { camState } from '../camera/cameraState'
 import { useSceneStore, type Probe } from '../sceneStore'
@@ -44,24 +48,39 @@ export function probabilityAt(t: number, p10: number, p50: number, p90: number, 
 export function ProbeDriver({ assets }: { assets: IncidentAssets | null }) {
   const gl = useThree((s) => s.gl)
   const camera = useThree((s) => s.camera)
-  const ptr = useRef({ x: 0, y: 0, inside: false, down: false, dirty: false, press: null as { x: number; y: number; t: number } | null, click: null as { x: number; y: number } | null })
+  const ptr = useRef({
+    x: 0,
+    y: 0,
+    inside: false,
+    down: false,
+    dirty: false,
+    press: null as { x: number; y: number; t: number } | null,
+    click: null as { x: number; y: number } | null,
+    /** Touch: the readout stays at the last tap (no hover on touch screens) until the next touch. */
+    pinned: false,
+  })
   const last = useRef({ x: Number.NaN, z: Number.NaN, tMs: Number.NaN, sx: -1, sy: -1, key: '' })
 
   useEffect(() => {
     const el = gl.domElement
     const p = ptr.current
     const onMove = (e: PointerEvent) => {
+      if (p.pinned && e.pointerType === 'touch' && !p.down) return
       const r = el.getBoundingClientRect()
       p.x = e.clientX - r.left
       p.y = e.clientY - r.top
       p.inside = true
       p.dirty = true
     }
-    const onLeave = () => {
+    const onLeave = (e?: Event) => {
+      // a touch lifts off and "leaves": a tap's readout stays
+      if (p.pinned && (e as PointerEvent | undefined)?.pointerType === 'touch') return
+      p.pinned = false
       p.inside = false
       p.dirty = true
     }
     const onDown = (e: PointerEvent) => {
+      p.pinned = false
       p.down = true
       p.dirty = true
       const r = el.getBoundingClientRect()
@@ -76,7 +95,16 @@ export function ProbeDriver({ assets }: { assets: IncidentAssets | null }) {
       const r = el.getBoundingClientRect()
       const x = e.clientX - r.left
       const y = e.clientY - r.top
-      if (Math.hypot(x - pr.x, y - pr.y) <= CLICK_SLOP_PX && performance.now() - pr.t <= CLICK_MS) p.click = { x, y }
+      if (Math.hypot(x - pr.x, y - pr.y) <= CLICK_SLOP_PX && performance.now() - pr.t <= CLICK_MS) {
+        p.click = { x, y }
+        // touch: the readout of the tapped spot stays (the hover's strip on screens without hover)
+        if (e.pointerType === 'touch') {
+          p.pinned = true
+          p.inside = true
+          p.x = x
+          p.y = y
+        }
+      }
     }
     el.addEventListener('pointermove', onMove)
     el.addEventListener('pointerleave', onLeave)
@@ -151,8 +179,15 @@ export function ProbeDriver({ assets }: { assets: IncidentAssets | null }) {
     let pBurn: number | null = null
     let pBurnNow: number | null = null
     let arrivalP50H: number | null = null
+    let runs: number | null = null
+    let burnedRuns: number | null = null
+    let runEndMs: number | null = null
     if (f && a.burnProbability) {
       pBurn = Math.min(1, Math.max(0, sampleBilinear(a.burnProbability, fw, fh, x, z, ext)))
+      // brief 7 (D12): the exact count at the pixel itself (a bilinear value is between pixels, never a count)
+      runs = f.weather.members
+      burnedRuns = exactCount(sampleNearest(a.burnProbability, fw, fh, x, z, ext), runs)
+      runEndMs = f.start_ms + f.horizon_h * HOUR
       const off = (f.time_origin_ms - m.time_origin_ms) / HOUR
       const q = (arr2: Float32Array | null) => (arr2 ? sampleNearest(arr2, fw, fh, x, z, ext) : Number.POSITIVE_INFINITY)
       const p10 = q(a.arrivalP10)
@@ -178,6 +213,9 @@ export function ProbeDriver({ assets }: { assets: IncidentAssets | null }) {
       canopyPct: a.canopyCover ? sampleNearest(a.canopyCover, fw, fh, x, z, ext) : null,
       arrivalP50H,
       pBurnNow,
+      runs,
+      burnedRuns,
+      runEndMs,
     }
     store.setProbe(probe)
   })

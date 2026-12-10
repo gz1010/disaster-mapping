@@ -13,8 +13,12 @@
 // Brief 6 (web-forensic-flood-3d): with a flood open the exaggeration select is the flood's height boost, always on
 // screen as "Height ×10 · auto" (scene/flood/heightBoost.ts: the flood's automatic height from its relief, the user's
 // own choice kept per flood in forensicFloodState.boost; choices up to ×20 for the flattest places), kept on phones too.
+// Brief 7 (PLAN-7 §5.1, §5.5): "Frame the fire / flood" names the open event's hazard (hazards/openEvent.ts), and the fire
+// probe readout ends with the odds dots: "9 of 31 runs by …", one dot per model run, exact counts only (ui/odds/).
 import { Aperture, Crosshair, Maximize2, Minimize2, RotateCcw, RotateCw, X } from 'lucide-react'
 import { useEffect, useRef, useState, type RefObject } from 'react'
+import { DEFAULT_HAZARD } from '../../hazards/table'
+import { useOpenEvent } from '../../hazards/openEvent'
 import { headingLabel, isRotated } from '../../lib/compass'
 import { fmtNumber } from '../../lib/format'
 import { fuelInfo } from '../../lib/fuels'
@@ -26,6 +30,7 @@ import { useTimeFormat } from '../../state/timeZone'
 import { useForensicFlood } from '../../ui/forensic-flood/forensicFloodState'
 import { useNow } from '../../ui/hooks'
 import { NARROW_QUERY, useMediaQuery } from '../../ui/shell/hooks'
+import { OddsDots } from '../../ui/odds/OddsDots'
 import { useCompassDrag } from '../../ui/useCompassDrag'
 import { useAssetsError, useAssetsLoading } from '../assets'
 import { fillCopy } from '../../ui/shell/floodCopy'
@@ -184,7 +189,8 @@ function ViewDock() {
   const setDof = useStore((s) => s.setDof)
   const issue = useSceneStore((s) => s.issueCameraCommand)
   const floodId = useFlood((s) => s.floodId)
-  const what = floodId != null ? 'flood' : 'fire'
+  // brief 7 (PLAN-7 §5.1): the open event's hazard names what "Frame" frames (hazards/openEvent.ts)
+  const what = useOpenEvent()?.hazard ?? DEFAULT_HAZARD
   // a flood's height boost (brief 6): its automatic value, once its 3D assets are loaded
   const autoBoost = floodAssetStore((s) => (floodId != null && s.assets?.manifest.id === floodId ? s.assets.flood.boost.factor : null))
   const [fs, toggleFs] = useFullscreen()
@@ -288,10 +294,12 @@ function ProbeReadout({ area }: { area: { w: number; h: number } }) {
   const fuelCode = probe?.fuel
   const hasArrival = probe?.arrivalH != null
   const hasP = probe?.pBurn != null
+  const odds = probe?.burnedRuns != null && probe.runs != null && probe.runEndMs != null ? { k: probe.burnedRuns, n: probe.runs, endMs: probe.runEndMs } : null
+  const oddsShape = odds ? `${odds.n}` : ''
   useEffect(() => {
     const el = ref.current
     if (el) setBox((b) => (b.w === el.offsetWidth && b.h === el.offsetHeight ? b : { w: el.offsetWidth, h: el.offsetHeight }))
-  }, [fuelCode, hasArrival, hasP])
+  }, [fuelCode, hasArrival, hasP, oddsShape])
   if (!probe || interacting || style === 'realistic' || !manifest || probe.screenX == null || probe.screenY == null) return null
   const origin = manifest.time_origin_ms
   const ignH = manifest.ignition ? (manifest.ignition.t_ms - origin) / HOUR : null
@@ -354,6 +362,8 @@ function ProbeReadout({ area }: { area: { w: number; h: number } }) {
           </span>
         </div>
       )}
+      {/* brief 7 (D12, PLAN-7 §5.5): the runs that reached the pixel by the end of the run, one dot each (exact only) */}
+      {odds && <OddsDots k={odds.k} n={odds.n} by={fmtAt(odds.endMs, tf, { zone: true })} size="sm" caption="hover" className="sc-probe-odds" />}
     </div>
   )
 }

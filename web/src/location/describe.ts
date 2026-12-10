@@ -11,12 +11,17 @@
 //   Warning in effect) is cited as such.
 // The first view has four short blocks (brief 2 decision 6): near here; official information (official.ts); up to three
 // main reasons, each tagged, plus the model sentence; updated and reliability. Details stay one tap away.
+// Brief 7 (PLAN-7 D12, §5.5; ui-ideas A1): Command's model summary carries the odds dots (`odds`: one dot per run, exact
+// counts only, with +24 / +48 h stops from the run's count layers) and its run line the tag "In testing: not yet scored"
+// for a run made with a model in testing (models/status.ts; `testing`). Public gets neither.
 import type { Mode } from '../api/types'
 import { satelliteName } from '../lib/format'
 import { area, directionWord, distance, elevation, ensemblePhrase, forecastPeriod, weatherSourceName, windSpeed } from '../lib/plainLanguage'
 import { fmtAt, fmtRelative, type TimeFmt } from '../lib/time'
 import { formatLat, formatLatLon, formatLon } from '../lib/geodesy'
+import { isShadowEnsemble, isShadowRun, RRFS_RUN_TIP, TAG_TEXT, TAG_TIP } from '../models/status'
 import type { Preset, Units } from '../state/workspace'
+import { oddsModel, type OddsModel } from '../ui/odds/odds'
 import { STALE_AFTER_MS } from '../ui/timeline/model'
 import type { ArrivalQuantile, LocationReport, ModelGap, ReportSource } from './types'
 
@@ -83,12 +88,18 @@ export interface ModelSummary {
   figure: string | null
   kind: LineKind
   tone: Tone
+  /** Brief 7 (D12, ui-ideas A1): Command's odds dots, one per run: the end of the run, plus +24 / +48 h from the run's
+   *  count layers when it has them. Only for an exact count ("9 of 31"); absent in Public, for gaps and for "about". */
+  odds?: OddsModel | null
 }
 
 /** Command: the model run and the arrival quantiles up front (C-R8). */
 export interface CommandRun {
   run: string
   quantiles: string | null
+  /** Brief 7 (F8b, models/status.ts): the run used a model in testing (the AI ensemble, or RRFS for its first hours):
+   *  the run line carries the tag "In testing: not yet scored" with this tooltip; null for any other run. */
+  testing: { text: string; tip: string } | null
 }
 
 /** Block 4: updated and reliability. */
@@ -610,7 +621,16 @@ function modelSummary(r: LocationReport, o: DescribeOptions): ModelSummary | nul
     : `In ${model}, ${share} simulated fires reached here ${by}. Not a safety guarantee.`
   const obs = r.observedFire
   const missed = fr === 0 && obs.state === 'burned' && obs.arrivalMs > f.startMs && obs.arrivalMs <= f.endMs ? `The fire reached this spot around ${at(obs.arrivalMs)}, but none of the simulated fires did.` : null
-  return { text, arrival: command ? null : arrivalSentence(f), missed, figure: command ? pct(fr) : null, kind: 'Model', tone: 'forecast' }
+  // the odds dots (Command only, exact or absent: D12)
+  const odds = command ? oddsModel({ k: n, n: f.members, startMs: f.startMs, horizonH: f.horizonH, leads: f.leadCounts, countLayers: f.countLayers, fmt: at }) : null
+  return { text, arrival: command ? null : arrivalSentence(f), missed, figure: command ? pct(fr) : null, kind: 'Model', tone: 'forecast', odds }
+}
+
+/** The tag of a run made with a model in testing (models/status.ts): the AI ensemble's tip, or RRFS's for a run whose
+ *  first hours used it; null for any other run. */
+export function testingTag(f: { ensemble: string; anchor: string | null }): CommandRun['testing'] {
+  if (!isShadowRun(f)) return null
+  return { text: TAG_TEXT, tip: isShadowEnsemble(f.ensemble) ? TAG_TIP : RRFS_RUN_TIP }
 }
 
 function commandRun(r: LocationReport): CommandRun | null {
@@ -620,7 +640,7 @@ function commandRun(r: LocationReport): CommandRun | null {
   const run = `Run ${f.runId} · ${f.hindcast ? 'computed' : 'issued'} ${atYear(f.issuedMs)} · ${f.members} members (${ensemblePhrase(f.ensemble, f.members).replace(/^\d+ /, '')}) · ${period}`
   const q = (k: string, a: ArrivalQuantile) => `${k} ${a.state === 'time' ? (a.atStart ? 'at the start' : at(a.ms)) : a.state === 'not_reached' ? 'not reached' : 'no data'}`
   const quantiles = f.burnedAtStart ? null : `Arrival ${q('P10', f.arrival.p10)} · ${q('P50', f.arrival.p50)} · ${q('P90', f.arrival.p90)}`
-  return { run, quantiles }
+  return { run, quantiles, testing: testingTag(f) }
 }
 
 function reliability(r: LocationReport, o: DescribeOptions): ReliabilityLine[] {

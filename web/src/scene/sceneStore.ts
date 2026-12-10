@@ -27,6 +27,13 @@ export interface Probe {
   arrivalP50H?: number | null
   /** Addition: forecast P(burned by the current timeline time) 0..1 (null without a forecast). */
   pBurnNow?: number | null
+  /** Brief 7 (D12, odds dots): runs in the forecast's ensemble (null without a forecast). */
+  runs?: number | null
+  /** Brief 7: runs that burned the pixel by the end of the run, exact (nearest pixel of burn_probability x runs when
+   *  that is a whole number), else null: the hover draws dots only for an exact count. */
+  burnedRuns?: number | null
+  /** Brief 7: the end of the forecast run (start + horizon, epoch ms; null without a forecast). */
+  runEndMs?: number | null
 }
 
 /** Current lighting + atmosphere in world space, linear RGB (premultiplied by intensity where noted). Published by

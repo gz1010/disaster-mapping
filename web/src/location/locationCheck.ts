@@ -239,6 +239,28 @@ export function reachedShare(arrival: { p10: ArrivalQuantile; p50: ArrivalQuanti
   return 0
 }
 
+/** The count layers of a run (brief 7, D12; backend spread/ensemble.py COUNT_LEADS_H): uint8 members burned by
+ *  start + 24 / 48 h, present only when the horizon is longer than the lead. */
+const COUNT_LAYERS = [
+  { leadH: 24, name: 'burned_count_24h', slot: 'burnedCount24h' },
+  { leadH: 48, name: 'burned_count_48h', slot: 'burnedCount48h' },
+] as const
+
+/** The count layers the run has, by lead. */
+export function countLayersOf(f: Pick<ForecastManifest, 'layers'>): (typeof COUNT_LAYERS)[number][] {
+  return COUNT_LAYERS.filter((c) => f.layers?.[c.name] != null)
+}
+
+/** The exact count of members at the point from a count layer: a whole number from 0 to `members`, else null (still
+ *  loading, failed, nodata or not a whole number). Nearest pixel, never interpolated. */
+function countAt(slot: RasterSlot | undefined, x: number, z: number, ext: number, members: number): number | null {
+  if (!slot || slot.status !== 'ready' || !slot.layer) return null
+  const s = sampleLayer(slot.layer, x, z, ext)
+  if (s.kind !== 'value') return null
+  const v = s.value
+  return Number.isInteger(v) && v >= 0 && v <= members ? v : null
+}
+
 const RELEVANT_WARNING = /boundary|edge of the|beyond it|downsampled|coarse/i
 
 function forecastCheck(input: LocationCheckInput, local: [number, number] | null, areaGap: ModelGap | null): ForecastCheck {
@@ -261,6 +283,8 @@ function forecastCheck(input: LocationCheckInput, local: [number, number] | null
     const n = burnProbability.fraction * members
     if (Math.abs(n - Math.round(n)) < 1e-3) burnedMembers = Math.round(n)
   }
+  // brief 7 (D12): the run's count layers at the point, exact or null (ui/odds/odds.ts countValue)
+  const leadCounts = countLayersOf(f).map(({ leadH, slot }) => ({ leadH, count: countAt(rasters[slot], x, z, ext, members) }))
   const arrival = {
     p10: quantile(rasters.arrivalP10, x, z, ext, f),
     p50: quantile(rasters.arrivalP50, x, z, ext, f),
@@ -280,6 +304,9 @@ function forecastCheck(input: LocationCheckInput, local: [number, number] | null
     ensemble: f.weather.ensemble,
     burnProbability,
     burnedMembers,
+    leadCounts,
+    countLayers: leadCounts.length > 0,
+    anchor: f.weather.anchor ?? null,
     arrival,
     reachedShareAtTime: reachedShare(arrival, timeMs, f.start_ms, endMs),
     burnedAtStart,

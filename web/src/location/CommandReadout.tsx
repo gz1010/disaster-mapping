@@ -10,6 +10,9 @@
 //   demo or local data: readoutText.ts recordIssuer);
 //   "More about this spot": the run figure, the model run and the arrival quantiles, the main factors, updated and
 //   reliability, and the details (sources, uncertainty, scientific values); open or closed is remembered per preset.
+// Brief 7 (PLAN-7 D12 and §5.5; ui-ideas A1): the odds dots, one per model run, under the model sentence (the end of the
+// run) and in "More" (with +24 / +48 h stops when the run has count layers); exact counts only. The run line in "More"
+// carries "In testing: not yet scored" for a run made with a model in testing (models/status.ts, F8b).
 // Without a selected point: "Click the map or search to select a point" and the record rows. The data and words come
 // from the location check shared with the Public card (LocationCard.tsx useLocationCheck, describe.ts). Phones: a
 // bottom sheet whose peek line is the selected point (else the reported location).
@@ -26,6 +29,7 @@ import { useStore } from '../state/store'
 import { useTimeFormat } from '../state/timeZone'
 import { isDemoBundle, useWorkspace, type SelectedLocation } from '../state/workspace'
 import { useNow } from '../ui/hooks'
+import { OddsDots } from '../ui/odds/OddsDots'
 import { ReadoutRow } from '../ui/shell/Readout'
 import { useCardPrefs } from './cardPrefs'
 import { CoverageNotice, KindTag, OfficialSection } from './CardParts'
@@ -113,12 +117,17 @@ function NearTags({ n }: { n: NearHere }) {
   )
 }
 
-function ModelLine({ card }: { card: LocationCardModel }) {
+/** The odds dots' identity: a new point or run starts again at the end of the run. */
+const oddsKey = (sel: SelectedLocation, card: LocationCardModel) => `${sel.lat},${sel.lon}|${card.summary.run?.run ?? ''}`
+
+function ModelLine({ card, sel }: { card: LocationCardModel; sel: SelectedLocation }) {
   const model = card.summary.model
   const accuracy = useOpenFireAccuracy().label
   if (!model) return null
   // Command's sentence ("23 of 31 model runs burned this spot by …") does not say "experimental": the tag does
   const experimental = /experimental/i.test(model.text)
+  // brief 7 (D12): the end of the run as dots under the sentence (exact counts only); at zero the "not an all-clear" note
+  const end = model.odds?.stops[model.odds.stops.length - 1]
   return (
     <div className={`cro-model is-${model.tone}`}>
       <p>
@@ -127,6 +136,7 @@ function ModelLine({ card }: { card: LocationCardModel }) {
         </span>{' '}
         {model.text}
       </p>
+      {model.odds && end && <OddsDots key={oddsKey(sel, card)} k={end.k} n={model.odds.n} by={end.by} caption="zero" className="cro-odds" />}
       {model.missed && (
         <p className="cro-model-sub">
           <KindTag kind="Estimate" /> {model.missed}
@@ -143,11 +153,13 @@ function ModelLine({ card }: { card: LocationCardModel }) {
 
 /** "More about this spot": the rest of the location check, collapsed by default and remembered per preset: the run
  *  figure, the model run and the arrival quantiles, the main factors, updated and reliability, the details. */
-function More({ card, zone }: { card: LocationCardModel; zone: string }) {
+function More({ card, zone, sel }: { card: LocationCardModel; zone: string; sel: SelectedLocation }) {
   const preset = useWorkspace((s) => s.preset)
   const open = useCardPrefs((s) => s.detailsOpen[preset])
   const model = card.summary.model
   const run = card.summary.run
+  const odds = model?.odds
+  const end = odds?.stops[odds.stops.length - 1]
   return (
     <details className="cro-more" open={open} onToggle={(e) => useCardPrefs.getState().setDetailsOpen(preset, e.currentTarget.open)}>
       <summary>
@@ -156,9 +168,19 @@ function More({ card, zone }: { card: LocationCardModel; zone: string }) {
       </summary>
       <div className="cro-more-body">
         {model?.figure && <ReadoutRow value={model.figure.replace(/\s*%$/, '')} unit="%" label="Model runs that burned this spot · experimental" />}
+        {/* brief 7 (D12): the dots with their stops (+24 / +48 h only from the run's count layers, then the end) */}
+        {odds && end && <OddsDots key={oddsKey(sel, card)} k={end.k} n={odds.n} by={end.by} stops={odds.stops} className="cro-odds is-more" />}
         {run && (
           <div className="cro-run mw-mono">
             <p>{run.run}</p>
+            {/* brief 7 (F8b): a run made with a model in testing carries the tag (models/status.ts) */}
+            {run.testing && (
+              <p className="cro-run-tag">
+                <span className="cro-tag odds-tag" data-tip={run.testing.tip} tabIndex={0}>
+                  {run.testing.text}
+                </span>
+              </p>
+            )}
             {run.quantiles && <p>{run.quantiles}</p>}
           </div>
         )}
@@ -198,7 +220,7 @@ function SelectedCheck({ sel, zone }: { sel: SelectedLocation; zone: number | nu
           {card.areaNote && <p className="cro-area-note">{card.areaNote}</p>}
         </div>
       )}
-      {!v.loadingFire && <ModelLine card={card} />}
+      {!v.loadingFire && <ModelLine card={card} sel={sel} />}
       <div className="cro-official">
         <OfficialSection block={v.block} compact />
         {v.block.evacuation.length + v.block.moreZones > 1 && (
@@ -206,7 +228,7 @@ function SelectedCheck({ sel, zone }: { sel: SelectedLocation; zone: number | nu
         )}
       </div>
       <RecordRows />
-      {!v.loadingFire && <More card={card} zone={v.zone} />}
+      {!v.loadingFire && <More card={card} zone={v.zone} sel={sel} />}
     </>
   )
 }

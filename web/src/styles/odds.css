@@ -1,0 +1,163 @@
+/* Odds you can count (brief 7, PLAN-7 §5.6; ui/odds/OddsDots.tsx). One dot per model run: the runs that reached the spot
+   in the modeled amber (--m-forecast, the forecast's own colour on the map), the others as grey rings. No green, no tick
+   mark, no new colour. Command's readout: 6 px dots with 2 px gaps (51 runs in one 406 px row in the 420 px readout;
+   at the app's narrow query, 760 px, 31 in one row and 51 in two rows of 26). Forensic's hover: 4 px dots, 31 in one row,
+   51 in two. Under prefers-reduced-motion the dots appear filled at once; otherwise a short fill fade when a stop is
+   picked. */
+
+.odds {
+  --odds-dot: 6px;
+  --odds-gap: 2px;
+  margin-top: 6px;
+}
+.odds.is-sm {
+  --odds-dot: 4px;
+  --odds-gap: 2px;
+  margin-top: 4px;
+}
+
+.odds-dots {
+  display: grid;
+  grid-template-columns: repeat(var(--odds-cols, 31), var(--odds-dot));
+  grid-auto-rows: var(--odds-dot);
+  gap: var(--odds-gap);
+  width: max-content;
+  max-width: 100%;
+}
+@media (max-width: 760px) {
+  .odds-dots {
+    grid-template-columns: repeat(var(--odds-cols-narrow, 31), var(--odds-dot));
+  }
+}
+
+.odds-dot {
+  display: block;
+  width: var(--odds-dot);
+  height: var(--odds-dot);
+  border-radius: 50%;
+  box-sizing: border-box;
+  border: 1px solid rgba(200, 200, 200, 0.42);
+  background: transparent;
+}
+.odds-dot.is-on {
+  border-color: var(--m-forecast);
+  background: var(--m-forecast);
+}
+.odds.is-sm .odds-dot {
+  border-color: rgba(200, 200, 200, 0.5);
+}
+.odds.is-sm .odds-dot.is-on {
+  border-color: var(--m-forecast);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .odds-dot {
+    transition:
+      background-color 160ms ease,
+      border-color 160ms ease;
+  }
+}
+
+/* the line under the dots */
+.odds-line {
+  margin: 5px 0 0;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--m-text-2b, #bdbdbd);
+}
+.odds.is-sm .odds-line {
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 15px;
+  color: inherit;
+}
+
+/* the stops: +24 h · +48 h · End (72 h) */
+.odds-stops {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 6px 0 0;
+}
+.odds-stop {
+  min-height: 24px;
+  padding: 2px 9px;
+  border: 1px solid var(--m-border-strong, rgba(200, 200, 200, 0.28));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--m-text-2b, #bdbdbd);
+  font: 500 11px / 18px var(--m-font-mono, ui-monospace, monospace);
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+.odds-stop:hover {
+  background: var(--m-hover, rgba(200, 200, 200, 0.08));
+}
+.odds-stop:focus-visible {
+  outline: none;
+  box-shadow: var(--m-focus-ring, 0 0 0 2px #d0d0d0);
+}
+.odds-stop[aria-pressed='true'] {
+  border-color: var(--m-forecast);
+  color: var(--m-text, #f0f0f0);
+  background: rgba(245, 192, 96, 0.14);
+}
+.odds-stop.is-static {
+  display: inline-block;
+  cursor: help;
+  border-style: dashed;
+}
+
+/* phones: 44 px touch targets for the stops (the row wraps) */
+@media (max-width: 760px) {
+  .odds-stop {
+    position: relative;
+  }
+  .odds-stop::before {
+    content: '';
+    position: absolute;
+    inset: -10px -2px;
+  }
+}
+
+/* Command's readout: the dots under the model sentence, and in "More" above the run line */
+.cro .cro-odds {
+  margin-top: 8px;
+}
+.cro .cro-odds.is-more {
+  margin: 2px 0 10px;
+}
+.cro .cro-odds .odds-line {
+  margin-top: 5px;
+}
+.cro .cro-odds .odds-stops {
+  margin-top: 6px;
+}
+
+/* the readout's run line: the "In testing: not yet scored" tag (models/status.ts); grey with the model's dashed amber
+   edge, never green */
+.cro .cro-run-tag {
+  margin: 2px 0;
+}
+.cro-tag.odds-tag {
+  border-style: dashed;
+  border-color: var(--m-forecast);
+  color: var(--m-text-2b);
+  letter-spacing: 0.06em;
+  cursor: help;
+}
+.cro-tag.odds-tag:focus-visible {
+  outline: none;
+  box-shadow: var(--m-focus-ring, 0 0 0 2px #d0d0d0);
+}
+
+/* Forensic's hover readout (scene/overlays/SceneOverlays.tsx): the strip ends the fire probe */
+.sc-probe .sc-probe-odds {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(200, 200, 200, 0.14);
+}
+.sc-probe .sc-probe-odds .odds-line {
+  white-space: normal;
+  color: var(--text-2, #bdbdbd);
+}

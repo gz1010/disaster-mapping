@@ -1,7 +1,8 @@
 // The location check of a selected point inside a fire (owner: location; brief 4 moved it out of LocationCard.tsx so the
 // Public card and Command's readout share it): real geometry and nearest-pixel samples of the original UTM grids
 // (checkLocation), worded by describeLocation; the official block at the point; coverage from the server's lookup; the
-// fire's loading state and the zone line. Mounting it starts the point's raster downloads.
+// fire's loading state and the zone line. Mounting it starts the point's raster downloads. Brief 7 (D12): the run's
+// count layers (burned_count_24h / 48h, when the run has them) load with the others for the odds dots' +24 / +48 h stops.
 import { useDeferredValue, useMemo } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useRasterSet, type RasterSlot } from '../data/rasters'
@@ -22,6 +23,9 @@ const REQ = {
   incident: ['observed_arrival', 'elevation', 'fuel'],
   forecast: ['burn_probability', 'arrival_p10', 'arrival_p50', 'arrival_p90'],
 } as const
+/** Command (brief 7, D12): the run's count layers too, for the odds dots' +24 / +48 h stops (a run without them gives
+ *  'missing' slots: nothing is fetched). Public shows no model output, so it never asks for them. */
+const REQ_COMMAND = { incident: REQ.incident, forecast: [...REQ.forecast, 'burned_count_24h', 'burned_count_48h'] } as const
 const MISSING: RasterSlot = { status: 'missing', layer: null, error: null }
 
 /** What a location check shows for a selected point inside a fire (shared by the location card and Command's
@@ -59,7 +63,7 @@ export function useLocationCheck(sel: SelectedLocation, official: OfficialInfo):
   const loadingFire = useStore((s) => s.incidentLoading && !(s.manifest?.status === 'ready' && s.manifest.id === s.incidentId))
   const lastAddress = useAddressDetails((s) => s.details)
   const address = detailsFor(sel, lastAddress)
-  const set = useRasterSet(REQ)
+  const set = useRasterSet(preset === 'command' ? REQ_COMMAND : REQ)
   const nowMs = useNow(60_000)
   const timeMs = useDeferredValue(st.timeMs) // playback moves the time every frame; the card may lag a frame
   const report = useMemo(() => {
@@ -71,6 +75,8 @@ export function useLocationCheck(sel: SelectedLocation, official: OfficialInfo):
       arrivalP10: set.forecastLayers.arrival_p10 ?? MISSING,
       arrivalP50: set.forecastLayers.arrival_p50 ?? MISSING,
       arrivalP90: set.forecastLayers.arrival_p90 ?? MISSING,
+      burnedCount24h: set.forecastLayers.burned_count_24h ?? MISSING,
+      burnedCount48h: set.forecastLayers.burned_count_48h ?? MISSING,
     }
     return checkLocation({
       point: sel,
