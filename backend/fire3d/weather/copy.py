@@ -26,12 +26,20 @@ AIFS_NOTE = ("Weather from ECMWF AIFS, another model, experimental: an AI weathe
 ENSEMBLE_PAST_HELD = ("{label} has no values before {time}. For the {n} hours before that, its runs repeat their "
                       "first hour, shifted onto NOAA's 3 km weather.")
 ENSEMBLE_PAST_HELD_RAW = "{label} has no values before {time}. For the {n} hours before that, its runs repeat their first hour."
+# backend-ai-weather fix (review R1): the reason a fire run does NOT use an ensemble whose first value comes after the
+# run's own start (a back-test): its runs would repeat their first hour over forecast hours, not only the spin-up. It
+# goes into the usual "{label} ensemble unavailable ({reason}); using N perturbed members instead" warning.
+ENSEMBLE_STARTS_AFTER_RUN = "its values begin at {time}, after this run's start at {start}"
 
 # --- comparison and outlook reasons (backend-ai-weather, PLAN-7 3.4); quota: sources.weather.quota_message ---------
 COMPARE_LIVE_ONLY = ("Model comparison is for live fires only: weather services keep these forecasts for about 90 "
                      "days.")
 COMPARE_MODEL_UNAVAILABLE = "{label}: no data could be fetched just now."
 COMPARE_OUT_OF_REACH = "{label} reaches {reach_h} hours ahead; later hours are empty."
+# backend-ai-weather fix (review R5): the 3 km anchor answered but had no forecast hours (not a passing failure;
+# Open-Meteo has announced the end of HRRR). The _REPLACED variant when the next 3 km anchor is shown instead.
+COMPARE_ANCHOR_EMPTY = "{label} returned no forecast hours."
+COMPARE_ANCHOR_REPLACED = "{label} returned no forecast hours; {other} is shown in its place."
 # backend-ai-weather additions (not in PLAN-7 6.1; contract7/backend-ai-weather.md): the outlook's own live-only
 # sentence, every model failing at once, and the app's own daily request budget (config.OPEN_METEO_DAILY_SOFT_CAP)
 OUTLOOK_LIVE_ONLY = ("The model fire-weather outlook is for live fires only: weather services keep these forecasts for "
@@ -47,6 +55,18 @@ def ensemble_past_held(label: str, time: str, n: int) -> str:
 
 def ensemble_past_held_raw(label: str, time: str, n: int) -> str:
     return ENSEMBLE_PAST_HELD_RAW.format(label=label, time=time, n=int(n))
+
+
+def ensemble_starts_after_run(time: str, start: str) -> str:
+    return ENSEMBLE_STARTS_AFTER_RUN.format(time=time, start=start)
+
+
+def compare_anchor_empty(label: str, other: str | None = None) -> str:
+    """``COMPARE_ANCHOR_REPLACED`` when ``other`` (the next anchor's label) is shown instead, else
+    ``COMPARE_ANCHOR_EMPTY``."""
+    if other:
+        return COMPARE_ANCHOR_REPLACED.format(label=label, other=other)
+    return COMPARE_ANCHOR_EMPTY.format(label=label)
 
 
 def compare_model_unavailable(label: str) -> str:

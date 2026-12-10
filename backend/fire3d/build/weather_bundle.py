@@ -777,7 +777,10 @@ def past_held_note(kind: str, first_value_ms: int | None, a_ms: int, gw: GridWea
     run's weather window ``a_ms`` (the 72 h fuel-moisture spin-up), else None. ``fill_gaps`` held each member's first
     value through those hours, and :func:`bias_corrected_members` shifted the members onto the 3 km anchor wherever
     the anchor had values. When the anchor had none of those hours, the variant without that clause is used
-    (``ENSEMBLE_PAST_HELD_RAW``), so the sentence never claims a shift that did not happen."""
+    (``ENSEMBLE_PAST_HELD_RAW``), so the sentence never claims a shift that did not happen.
+
+    Only spin-up hours are ever held: :func:`member_weathers` does not use an ensemble whose first value comes after
+    the run's own start (review R1; perturbed members and ``ENSEMBLE_STARTS_AFTER_RUN`` instead)."""
     if first_value_ms is None or int(first_value_ms) <= int(a_ms):
         return None
     t = np.asarray(gw.t_ms, dtype=np.int64)
@@ -877,6 +880,7 @@ def member_weathers(bundle_dir: Path, start_ms: int, horizon_h: int, ensemble: s
     if registry.is_ensemble(kind):
         ens = None
         reason = "synthetic fixture bundle"
+        label = registry.label(kind)
         if not gw.synthetic:
             try:
                 _, fire = grids_from_manifest(manifest)
@@ -884,9 +888,16 @@ def member_weathers(bundle_dir: Path, start_ms: int, horizon_h: int, ensemble: s
                 reason = getattr(src, "last_error", None) or "no data for this window"
             except Exception as e:   # provider failure: fall back to perturbed members
                 reason = config.mask_secrets(getattr(e, "message", None) or str(e))[:200]
+        first = ens.get("first_value_ms") if ens is not None else None
+        if first is not None and int(first) > t0:
+            # review R1: values that begin after the run's own start (a back-test) would be held over forecast
+            # hours, not only the spin-up, with every member the anchor plus a fixed offset there: not this model
+            tz = zone_of(manifest)
+            reason = wcopy.ensemble_starts_after_run(fmt_local(int(first), tz), fmt_local(int(t0), tz))
+            ens = None
         if ens is None:
             want = int(members) if members is not None else default_members("perturbed")
-            warnings.append(f"{kind} ensemble unavailable ({reason}); using {want} perturbed members instead")
+            warnings.append(f"{label} ensemble unavailable ({reason}); using {want} perturbed members instead")
             kind = "perturbed"
         else:
             warnings.extend(str(w) for w in ens.get("warnings", []))
@@ -895,7 +906,7 @@ def member_weathers(bundle_dir: Path, start_ms: int, horizon_h: int, ensemble: s
             if held_note:
                 warnings.append(held_note)
             if len(raw) < want:
-                warnings.append(f"{kind}: {len(raw)} members available (asked for {want})")
+                warnings.append(f"{label}: {len(raw)} members available (asked for {want})")
             corrected = "bias-corrected to " + gw.source if gw.hrrr.any() else "raw"
             label_source = f"{ens.get('source', 'open-meteo:ensemble:' + kind)} ({corrected})"
     if kind == "perturbed":

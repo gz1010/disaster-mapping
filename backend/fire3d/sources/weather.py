@@ -48,10 +48,15 @@ registry ensemble id (anything else raises ValueError before any request)
     temp_c, rh_pct, wind_speed_ms, wind_dir_deg, precip_mm    (N, T, P) float64, gap-free
     fetched_ms, warnings
     first_value_ms    the first hour any member had a value (brief 7, critique F18); the hours before it hold each
-                      member's first value (``fill_gaps``). Open-Meteo's AIFS ensemble starts at 00 UTC of the day
-                      it is asked on, so a fire run's 72 h spin-up can begin before it; ``member_weathers`` then says
-                      so in the run (``ENSEMBLE_PAST_HELD``). AIFS computes every 6 h and has no gusts (the app asks
-                      no gusts from ensembles); Open-Meteo fills its hours in between.
+                      member's first value (``fill_gaps``). Assumed, not verified: Open-Meteo's AIFS ensemble may
+                      have no hours before 00 UTC of the day it is asked on (the recorded answer was asked with
+                      ``forecast_days=10``, which always starts there; the ``past_days=3`` check could not be made,
+                      Open-Meteo's daily limit refused it twice). If so, a fire run's 72 h spin-up can begin before
+                      it: ``member_weathers`` then says so in the run (``ENSEMBLE_PAST_HELD``), and a run whose own
+                      start lies before it does not use the ensemble at all (review R1; perturbed members, with the
+                      reason ``ENSEMBLE_STARTS_AFTER_RUN``). The control run's warnings never count the hours before
+                      its first value (review R3). AIFS computes every 6 h and has no gusts (the app asks no gusts
+                      from ensembles); Open-Meteo fills its hours in between.
 
 Every request goes through :mod:`fire3d.http` (disk cache, retries, 4 concurrent): one multi-location request per
 <= 31-day chunk for all points. TTL: 30 min for live/forecast data, 30 days for archived data.
@@ -599,16 +604,18 @@ def complete_hours(fields: dict[str, np.ndarray]) -> np.ndarray:
     return ok
 
 
-def finalize_fields(fields: dict[str, np.ndarray], warnings: list[str], what: str = "weather") -> dict[str, np.ndarray]:
+def finalize_fields(fields: dict[str, np.ndarray], warnings: list[str], what: str = "weather", *,
+                    report_holes: bool = True) -> dict[str, np.ndarray]:
     """Gap-fill (time interpolation, wind in u/v), derive RH/dew point from each other, default gusts/precip.
-    Raises :class:`WeatherError` if an essential field has no data at all."""
+    Raises :class:`WeatherError` if an essential field has no data at all. ``report_holes`` False: the caller
+    words the missing hours itself (:meth:`OpenMeteoSource.ensemble`, review R3)."""
     f = {k: np.array(v, dtype=np.float64, copy=True) for k, v in fields.items()}
     T = f["temp_c"].shape[0]
     if "dewpoint_c" in f:
         need = ~np.isfinite(f["rh_pct"]) & np.isfinite(f["temp_c"]) & np.isfinite(f["dewpoint_c"])
         f["rh_pct"][need] = rh_from_dewpoint(f["temp_c"][need], f["dewpoint_c"][need])
     holes = int((~complete_hours(f)).sum())
-    if holes:
+    if holes and report_holes:
         warnings.append(f"{what}: {holes} of {T} h had missing values; interpolated in time")
     u, v = wind_to_uv(f["wind_speed_ms"], f["wind_dir_deg"])
     # speed is interpolated as a scalar (u/v averaging would damp it); direction comes from interpolated u/v
@@ -643,6 +650,31 @@ def finalize_fields(fields: dict[str, np.ndarray], warnings: list[str], what: st
         p[~np.isfinite(p)] = 0.0
         f["precip_mm"] = np.maximum(p, 0.0)
     return f
+
+
+def _ensemble_hole_notes(fields: dict[str, np.ndarray], what: str) -> list[str]:
+    """The missing hours of one ensemble run, worded by where they lie (review R3). An hour counts as present when
+    every point that has a variable at all has it then (a point with none gets ``finalize_fields``'s own "used the
+    mean of the others" note). Hours **before** the first present hour are not counted: ``member_weathers`` says so in
+    plain words (``ENSEMBLE_PAST_HELD``, critique F18). Hours between present hours were interpolated; hours after
+    the last one repeat it (``fill_gaps`` holds the ends)."""
+    T = fields["temp_c"].shape[0]
+    ok = np.ones(T, dtype=bool)
+    for f in _ESSENTIAL:
+        a = np.isfinite(fields[f]).reshape(T, -1)
+        cols = a.any(axis=0)
+        ok &= a[:, cols].all(axis=1) if cols.any() else np.zeros(T, dtype=bool)
+    idx = np.flatnonzero(ok)
+    if idx.size == 0:
+        return [f"{what}: no hour had every value; the nearest values were used"]
+    out = []
+    inner = int((~ok[idx[0]:idx[-1] + 1]).sum())
+    tail = T - 1 - int(idx[-1])
+    if inner:
+        out.append(f"{what}: {inner} of {T} h had missing values; interpolated in time")
+    if tail:
+        out.append(f"{what}: no values for its last {tail} h; its last value was repeated")
+    return out
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -915,7 +947,7 @@ class OpenMeteoSource:
         now = now_ms()
         self.last_error = None
         if t[0] < now - ENSEMBLE_PAST_DAYS * DAY_MS or t[0] > now + ENSEMBLE_FUTURE_DAYS * DAY_MS:
-            self.last_error = f"{model} ensemble only covers ~the last {ENSEMBLE_PAST_DAYS} days plus the forecast"
+            self.last_error = f"it only covers about the last {ENSEMBLE_PAST_DAYS} days plus the forecast"
             return None
         raw: dict[str, dict[str, np.ndarray]] = {}
         fetched: list[int] = []
@@ -927,8 +959,10 @@ class OpenMeteoSource:
                 locs = _locations(resp.json(), P)
             except (http.HttpError, WeatherError, ValueError) as e:
                 msg = getattr(e, "message", str(e))
-                self.last_error = f"{model} ensemble unavailable ({msg[:200]})"
-                log.warning("weather: %s", self.last_error)
+                from .. import config
+
+                self.last_error = config.mask_secrets(msg)[:200]     # the reason; member_weathers names the model
+                log.warning("weather: %s ensemble unavailable (%s)", registry.label(model), self.last_error)
                 return None
             fetched.append(resp.fetched_ms)
             for p, hourly in enumerate(locs):
@@ -941,6 +975,7 @@ class OpenMeteoSource:
                     arr = raw.setdefault(label, {}).setdefault(field, np.full((T, P), np.nan))
                     _place(hourly, key, t, arr, p)
         labels = sorted(raw, key=lambda s: -1 if s == "control" else int(s[6:]))
+        name = registry.label(model)
         warnings: list[str] = []
         kept: list[str] = []
         first_idx: int | None = None            # first hour any kept member has a value (F18: held before it)
@@ -948,23 +983,24 @@ class OpenMeteoSource:
         for lab in labels:
             fields = raw[lab]
             if any(f not in fields or not np.isfinite(fields[f]).any() for f in _ESSENTIAL):
-                warnings.append(f"{model} {lab}: missing essential variables; dropped")
+                warnings.append(f"{name}, {lab} run: no temperature, humidity or wind values; left out")
                 continue
             have = np.flatnonzero(np.isfinite(fields["temp_c"]).any(axis=1))
             first_idx = int(have[0]) if first_idx is None else min(first_idx, int(have[0]))
             fields.setdefault("precip_mm", np.zeros((T, P)))
             w: list[str] = []
-            fin = finalize_fields(fields, w, what=f"{model} {lab}")
-            if w and lab == "control":
+            fin = finalize_fields(fields, w, what=f"{name}, {lab} run", report_holes=False)
+            if lab == "control":
+                warnings.extend(_ensemble_hole_notes(fields, f"{name}, {lab} run"))
                 warnings.extend(w)
             kept.append(lab)
             for f in ENSEMBLE_FIELDS:
                 cols[f].append(fin[f])
         if not kept:
-            self.last_error = f"{model} ensemble returned no usable members"
+            self.last_error = "no usable runs were returned"
             return None
         if len(kept) < size:
-            warnings.append(f"{model}: {len(kept)} of {size} members available")
+            warnings.append(f"{name}: {len(kept)} of {size} members available")
         out: dict[str, Any] = {"source": f"open-meteo:ensemble:{token}", "model": model, "t_ms": t, "members": kept}
         out.update({f: np.stack(cols[f]) for f in ENSEMBLE_FIELDS})
         out.update({"fetched_ms": max(fetched) if fetched else now, "warnings": warnings,

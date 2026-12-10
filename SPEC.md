@@ -1063,12 +1063,19 @@ def weather_points(grid: Grid) -> list[tuple[lat, lon]]          # 4×4 cell cen
     6 h after it ends. Each member's `MemberWeather.driver` is the registry id; the run's `weather.drivers` lists the
     row (`ForecastDriver`), `weather.anchor` / `anchor_label` the anchor.
     - **Before the first value** (brief 7, critique F18): an ensemble answer can begin after the start of the run's
-      weather window (the 72 h fuel-moisture spin-up). Open-Meteo's AIFS ensemble begins at 00 UTC of the day it is
-      asked (recorded 2026-12-10). Each member then holds its first value through the earlier hours, shifted onto the
-      anchor where the anchor has values, and the run says so: `ENSEMBLE_PAST_HELD` ("{label} has no values before
-      {time}. For the {n} hours before that, its runs repeat their first hour, shifted onto NOAA's 3 km weather.";
-      `{time}` in the fire's zone), or `ENSEMBLE_PAST_HELD_RAW` (without the last clause) when the anchor had none of
-      those hours. The source returns `first_value_ms` for this.
+      weather window (the 72 h fuel-moisture spin-up). This is assumed, not verified, for Open-Meteo's AIFS ensemble:
+      it may have no hours before 00 UTC of the day it is asked. The recorded answer (2026-12-10) was asked with
+      `forecast_days=10`, which always starts there, so it cannot show past hours; the `past_days=3` check could not
+      be made (Open-Meteo's daily limit refused this cloud computer's shared address on 2026-12-10, twice). Each
+      member then holds its first value through the earlier spin-up hours, shifted onto the anchor where the anchor
+      has values, and the run says so: `ENSEMBLE_PAST_HELD` ("{label} has no values before {time}. For the {n} hours
+      before that, its runs repeat their first hour, shifted onto NOAA's 3 km weather."; `{time}` in the fire's
+      zone), or `ENSEMBLE_PAST_HELD_RAW` (without the last clause) when the anchor had none of those hours. The source
+      returns `first_value_ms` for this, and its warnings do not count those hours as missing values.
+    - **A start before the first value** (a back-test; review R1): held values would then reach into forecast hours,
+      where every member is the anchor plus a fixed offset. Such a run does not use the ensemble: it falls back to
+      perturbed members with the usual warning, "{label} ensemble unavailable (its values begin at {time}, after this
+      run's start at {start}); using {n} perturbed members instead" (`ENSEMBLE_STARTS_AFTER_RUN`).
     - **An AI-family ensemble** (AIFS) puts `AIFS_NOTE` first in the run's warnings ("Weather from ECMWF AIFS, another
       model, experimental: … In testing: not yet scored."). A run that fell back to perturbed members carries the
       fallback warning instead and no `AIFS_NOTE`.

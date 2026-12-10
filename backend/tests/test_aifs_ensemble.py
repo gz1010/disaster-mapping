@@ -126,6 +126,7 @@ def test_no_past_hours_are_held_and_reported(recorded: RecordedEnsemble) -> None
     for f in ("temp_c", "rh_pct", "wind_speed_ms"):
         assert np.allclose(r[f][:, held, 0], r[f][:, k0:k0 + 1, 0]), f
     assert recorded.calls[0]["start_date"] == "2026-12-07"
+    assert r["warnings"] == []          # review R3: the held hours are not "missing values ... interpolated"
 
 
 def test_aifs_needs_no_secret_and_unknown_tokens_never_go_out(recorded: RecordedEnsemble) -> None:
@@ -195,6 +196,75 @@ def test_raw_sentence_when_no_anchor_hours_under_the_held_ones(tmp_data_dir, mon
     assert "shifted onto" not in said[0]
 
 
+def test_back_test_starting_before_the_first_value_uses_perturbed_members(tmp_data_dir, monkeypatch, recorded,
+                                                                         fixture_live_bundle) -> None:
+    """Review R1: a run whose own start lies before the ensemble's first value would repeat that value over forecast
+    hours, not only the spin-up (every member the anchor plus a fixed offset there). It is not run on the ensemble:
+    perturbed members are used, and the usual fallback warning says why in plain words."""
+    aifs = aifs_id()
+    bdir, first = _live_aifs_bundle(tmp_data_dir, monkeypatch, fixture_live_bundle, recorded)
+    man = bundle.load_manifest(bdir)
+    now = int(man["time_range"]["now_ms"])
+    tz = man["summary"].get("time_zone") or ensemble.zone_of(man)
+    start = now - 30 * HOUR_MS                    # the reviewer's case: 12 or more forecast hours before 00 UTC
+    assert floor_hour_ms(start) < first
+    ml = WB.member_weathers(bdir, start, 48, aifs)
+    assert len(recorded.calls) == 1                                  # asked once, then not used
+    assert ml.ensemble == "perturbed" and len(ml) == 31 and {m.driver for m in ml} == {""}
+    reason = wcopy.ensemble_starts_after_run(fmt_local(first, tz), fmt_local(floor_hour_ms(start), tz))
+    expect = f"{registry.label(aifs)} ensemble unavailable ({reason}); using 31 perturbed members instead"
+    assert expect in ml.warnings, ml.warnings
+    assert "after this run's start" in expect and fmt_local(first, tz) in expect
+    assert not any("has no values before" in w for w in ml.warnings)   # no F18 note: the ensemble is not used
+    assert not any(aifs in w for w in ml.warnings)                     # the label, never the raw id
+    # the asked number of members is kept
+    assert len(WB.member_weathers(bdir, start, 6, aifs, members=4)) == 4
+    # a fire run that starts 3 hours before the first value is not labelled AIFS and carries no AIFS note
+    s3 = first - 3 * HOUR_MS
+    fm = ensemble.run_forecast(bdir, start_ms=s3, horizon_h=6, ensemble=aifs, members=3, workers=1)
+    assert fm.weather.ensemble == "perturbed" and wcopy.AIFS_NOTE not in fm.warnings
+    said = (f"weather: {registry.label(aifs)} ensemble unavailable ("
+            f"{wcopy.ensemble_starts_after_run(fmt_local(first, tz), fmt_local(s3, tz))}); using 3 perturbed members instead")
+    assert not (fm.weather.drivers or []) and said in fm.warnings, fm.warnings
+
+
+def test_a_start_at_the_first_value_still_uses_the_ensemble(tmp_data_dir, monkeypatch, recorded,
+                                                           fixture_live_bundle) -> None:
+    """The boundary: a start exactly at the first value holds only the 72 spin-up hours (F18 note), never a forecast
+    hour, so the ensemble is used."""
+    aifs = aifs_id()
+    bdir, first = _live_aifs_bundle(tmp_data_dir, monkeypatch, fixture_live_bundle, recorded)
+    man = bundle.load_manifest(bdir)
+    tz = man["summary"].get("time_zone") or ensemble.zone_of(man)
+    ml = WB.member_weathers(bdir, first, 24, aifs)
+    assert ml.ensemble == aifs and len(ml) == 51
+    assert wcopy.ensemble_past_held(registry.label(aifs), fmt_local(first, tz), 72) in ml.warnings
+    temp = np.stack([m.temp_c for m in ml])
+    assert temp.std(0)[:12].max() > 0.05          # the forecast hours keep the model's own spread
+
+
+def test_ensemble_hole_notes_name_only_hours_after_the_first_value() -> None:
+    """Review R3: hours before the first value are F18's (not counted); hours between values were interpolated;
+    hours after the last value repeat it (and are not called interpolated)."""
+    T, P = 20, 2
+
+    def fields() -> dict[str, np.ndarray]:
+        return {f: np.full((T, P), 5.0) for f in ("temp_c", "rh_pct", "wind_speed_ms", "wind_dir_deg")}
+
+    f = fields()
+    for a in f.values():
+        a[:6] = np.nan                            # 6 leading hours: not counted
+    assert W._ensemble_hole_notes(f, "ECMWF AIFS 51 (AI), control run") == []
+    f["rh_pct"][9:11, 1] = np.nan                 # 2 hours between values
+    f["temp_c"][17:] = np.nan                     # 3 trailing hours
+    notes = W._ensemble_hole_notes(f, "X, control run")
+    assert notes == ["X, control run: 2 of 20 h had missing values; interpolated in time",
+                     "X, control run: no values for its last 3 h; its last value was repeated"]
+    g = fields()
+    g["rh_pct"][:, 0] = np.nan                    # a point with no humidity at all: finalize_fields' own note
+    assert W._ensemble_hole_notes(g, "X, control run") == []
+
+
 def test_past_held_note_rules() -> None:
     t = np.arange(0, 10) * HOUR_MS
     gw = WB.GridWeather(t_ms=t, temp_c=np.zeros((10, 4, 4)), rh_pct=np.zeros((10, 4, 4)), dewpoint_c=np.zeros((10, 4, 4)),
@@ -223,6 +293,8 @@ def test_aifs_run_end_to_end(tmp_data_dir, monkeypatch, recorded, fixture_live_b
     assert "based on data and products of the European Centre for Medium-Range Weather Forecasts (ECMWF)" in drv.credit
     assert fm.weather.anchor == registry.anchor_ids()[0]
     assert registry.lowest_status([drv.id, fm.weather.anchor]) == "shadow"
+    # review R3: the held spin-up hours are told once, in plain words; no raw id, no "interpolated" for held hours
+    assert not [w for w in fm.warnings if aifs in w or "interpolated" in w], fm.warnings
     doc = bundle.read_json(bdir / "forecasts" / fm.run_id / "forecast.json")
     assert contract_problems(ForecastManifest, doc) == []
     summ = next(f for f in bundle.load_manifest(bdir)["forecasts"] if f["run_id"] == fm.run_id)

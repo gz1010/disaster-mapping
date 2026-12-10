@@ -347,7 +347,7 @@ def test_ensemble_failure_returns_none(tmp_data_dir, monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(W, "now_ms", lambda: NOW)
     src = W.OpenMeteoSource()
     assert src.ensemble(POINTS, NOW - DAY_MS, NOW + DAY_MS, "gfs025") is None
-    assert "unavailable" in (src.last_error or "")
+    assert "test failure" in (src.last_error or "")      # the reason itself; member_weathers names the model
 
 
 def test_protocol_and_points_validation() -> None:
