@@ -1,0 +1,78 @@
+{
+ "role": "web-foundations-fix",
+ "brief": 7,
+ "status": "done",
+ "summary": "Verified all six findings of the web-foundations review (the R1 repro and the R2/R3/R5/R6 browser probes reproduced on the old code; R4 measured) and fixed all of them, plus the R7 nit. R1 (major): a forecast job opens its own run only when this tab started it (ids kept in memory and sessionStorage), and a model-in-testing run only when the request asked for that model; an adopted job keeps the shown run or opens defaultRunOf when none is shown; the any-ensemble fallback is gone. R2 (major): PageContent error boundary per page with a 'Could not open this page' notice and 'Try again' in the usual frame; pages.ts re-creates a lazy entry after a failed load. R3: a sticky zero-height toast strip inside the page layer, so toasts show, are read out and can be closed over a page. R4: in Forensic bars the More button is 34 px with the 44 px ::before target; in the fire bar it moves to the second row from 341 to 760 px wide (name 33 px at 360, 63 px at 390; was 0 and 13). R5: keyboard focus moves into the menu on open, Esc returns it to the button, Tab at the edges goes back to the button or on to the next control and closes the menu. R6: the page layer is keyed by page, so a page over a page starts at the top. R7: Public's tip no longer mentions the scorecard. R8 and R9 are the orchestrator's final-check tasks, so they are not changed here.",
+ "commits": [
+  "9fbc263",
+  "3c0b804",
+  "cfcae3b"
+ ],
+ "files": [
+  "web/src/state/store.ts",
+  "web/src/state/store.test.ts",
+  "web/src/ui/page/PageHost.tsx",
+  "web/src/ui/page/PageHost.test.ts",
+  "web/src/ui/page/pages.ts",
+  "web/src/ui/page/pageText.ts",
+  "web/src/styles/page.css",
+  "web/src/ui/menu/AppMenu.tsx",
+  "web/src/ui/menu/AppMenu.test.ts",
+  "web/src/ui/menu/appMenuState.ts",
+  "web/src/ui/menu/appMenuState.test.ts",
+  "web/src/styles/appmenu.css",
+  "web/src/ui/Header.tsx",
+  "docs/redesign/contract7/web-foundations.md",
+  "docs/redesign/reviews-7/web-foundations.md",
+  "docs/redesign/shots-7/web-foundations-fix/check-fixes.mjs",
+  "docs/redesign/shots-7/web-foundations-fix/page-failed-desktop.png",
+  "docs/redesign/shots-7/web-foundations-fix/page-failed-phone.png",
+  "docs/redesign/shots-7/web-foundations-fix/page-toast-visible.png",
+  "docs/redesign/shots-7/web-foundations-fix/forensic-fire-phone-360.png",
+  "docs/redesign/shots-7/web-foundations-fix/forensic-fire-phone-390.png",
+  "docs/redesign/shots-7/web-foundations-fix/appmenu-keyboard-focus.png",
+  "docs/redesign/reports/brief7-web-foundations-fix.json"
+ ],
+ "findings": {
+  "R1": "fixed (9fbc263): own-job registry in store.ts; 7 store tests, 4 of which fail on the old code; the reviewer's repro now fails as it should",
+  "R2": "fixed (3c0b804): PageContent error boundary + PageFailed; pageLoader retry; 3 unit tests + browser check (blocked chunk, Try again, a page that throws)",
+  "R3": "fixed (3c0b804): .page-toasts sticky strip inside the dialog; unit + browser check (map and Forensic, scroll 0 and 1200, no added scroll height)",
+  "R4": "fixed for 341-760 px (3c0b804): 34 px tool size in Forensic bars; fire bar's More in the second row; measured; at 320 px no room in the second row (cross-role request)",
+  "R5": "fixed (3c0b804): focus in on open, Esc back to the button, Tab edges steered; 5 helper tests + 7 browser checks",
+  "R6": "fixed (3c0b804): PageLayer keyed by page; unit test fails without the key; browser check scroll 2000 -> 0",
+  "R7": "fixed (3c0b804): APP_MENU_TIP_PUBLIC; unit test",
+  "R8": "not changed: moving check-page.mjs to web/scripts and running it in the final check is the orchestrator's (already filed by the role); a second check script for the fixes was added",
+  "R9": "not changed: the final check's grep is the orchestrator's; the three case lines are not hazard checks"
+ },
+ "gates": {
+  "web_typecheck": "pass",
+  "web_lint": "pass, 55 warnings all in src/scene (baseline, none added)",
+  "web_test": "pass, 160 files, 2002 passed, 3 skipped",
+  "web_build": "pass",
+  "backend_pytest": "pass, 1623 passed, 9 skipped (the other agent's uncommitted backend edits were in the checkout)",
+  "check_page_mjs": "22/22 (the role's page check, on ports 8735/5215)",
+  "check_fixes_mjs": "22/22 (this fix's browser check)",
+  "secret_scan": "count-only: FIRMS_MAP_KEY value 0, secret names 0 in the diffs",
+  "banned_words": "none in user-facing text (only a test regex that forbids them)"
+ },
+ "ports": {
+  "api": 8735,
+  "web": 5215,
+  "stopped": true
+ },
+ "live_requests": "none (fixture bundles, FIRE3D_LIVE=0)",
+ "cross_role_requests": [
+  "orchestrator: PLAN-7 \u00a75.2 says toasts stay inside the root and their close button cannot be pressed under a page ('accepted'); after R3 toasts show on pages, are read out and can be closed. Please update that line.",
+  "orchestrator: confirm the R4 exception to PLAN-7 \u00a75.6. In Forensic bars the More button is 34 px with a 44 px ::before touch target, like the bar's other tools, not a 40 px pill.",
+  "orchestrator / owner of styles/forensic-narrow.css: at 320-340 px the Forensic fire bar's second row has no room for the More button (the view pill ends at 246 px, Hide panels starts at 278 px), so it stays in the first row. The fire's name has no room there (as before brief 7), and the picker's year chip slides under the View button. A narrower view pill or no year chip at 340 px and below would fix it.",
+  "slot owners (web-odds-links, web-glossary-cards, web-scorecard, web-data-health): render each menu item as a real control (button.app-menu-item or a.app-menu-item) so the R5 first-item focus and Tab rules find it (documented in contract7/web-foundations.md).",
+  "orchestrator (R8, already filed by web-foundations): move docs/redesign/shots-7/web-foundations/check-page.mjs (and optionally web-foundations-fix/check-fixes.mjs) into web/scripts and run them in the final check.",
+  "orchestrator (R9): widen the final check's hazard grep to also match case '(fire|flood)', allowing mapController.ts and floodController.ts click and frame kinds by content."
+ ],
+ "known_issues": [
+  "Forensic fire bar at 320-340 px: no room for the fire's name, and the year chip slides under the View button (needs forensic-narrow.css, not owned).",
+  "After a reload, a forecast job this tab started opens its run only if sessionStorage works; in a private window with storage blocked, the job is treated as adopted (the shown run is kept, and the new run is in the run list).",
+  "A job adopted from the server (another tab or person) is still followed for its progress pill; only its result no longer switches the run."
+ ],
+ "remaining_work": "None for this role. See cross_role_requests for the orchestrator's items: the PLAN-7 \u00a75.2 toast line, the R4 exception, the 320 px bar, and R8/R9."
+}
