@@ -1,0 +1,25 @@
+{
+  "incident_id": "fixture-demo",
+  "state": "live_only",
+  "reason": "Model comparison is for live fires only: weather services keep these forecasts for about 90 days.",
+  "lat": 34.2,
+  "lon": -118.07,
+  "time_zone": "America/Los_Angeles",
+  "t_ms": [],
+  "models": [],
+  "days": [],
+  "thresholds": {
+    "wind_ms": 3.0,
+    "rh_pct": 10.0,
+    "temp_c": 3.0,
+    "sample_hours_utc": [
+      0,
+      6,
+      12,
+      18
+    ]
+  },
+  "source": "open-meteo",
+  "fetched_ms": null,
+  "expires_ms": null
+}

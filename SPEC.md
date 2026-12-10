@@ -513,7 +513,9 @@ allowed rows only (`models(allowed_only=True)`).
 Statuses are ordered shadow < shown < default; a run or record with several models takes the lowest. A `shadow` model
 is labelled "In testing: not yet scored" wherever its output appears, never appears in Public, and its run is never the
 run a view opens by default. Credits: NOAA rows "NOAA NCEP {HRRR | RRFS | GFS | GFS ensemble}, via Open-Meteo.com (CC
-BY 4.0)"; ECMWF rows the ECMWF CC BY 4.0 notice with `{year}` filled in from the run's issue time (PLAN-7 §6.1).
+BY 4.0)"; ECMWF rows the ECMWF CC BY 4.0 notice with `{year}` filled in from the run's issue time (PLAN-7 §6.1),
+including the sentence ECMWF's terms ask for, "These forecasts are based on data and products of the European Centre
+for Medium-Range Weather Forecasts (ECMWF)." (ECMWF's open-data and licence pages, checked 2026-12-10).
 
 **Changed fire types (additive):**
 
@@ -549,6 +551,40 @@ of the physics-based and the AI family, compared only at 00, 06, 12 and 18 UTC, 
 `backend/fire3d/data/regional_accuracy.json` plus the live ledger counts, `historical_runs` counted apart). Model
 output is never an official envelope, and official products in the ledger are a separate block, never averaged with
 model output.
+
+**Model comparison and outlook, as built** (`backend/fire3d/weather/compare.py`, `outlook.py`, `synthetic.py`):
+
+- *The point and the requests.* The fire point is the centre of the bundle's analysis area (4 decimals). One fetch
+  asks HRRR for 4 days on the forecast host, then each registry ensemble for 11 days on the ensemble host (ten local
+  days west of UTC): 4 requests. RRFS is asked as a fifth only when HRRR has no forecast hours (an empty answer or an
+  HTTP 400 error answer; never after a 5xx, a network error or a quota refusal). Requests go through
+  `sources/weather.om_request` (counted against `OPEN_METEO_DAILY_SOFT_CAP`, disk-cached 6 h); over the soft cap only
+  cached answers are used, and a model without one is `unavailable` with "Disaster Mapping's daily budget of weather
+  requests is used up; ...". A fixture bundle (`fixture-*`, or a `weather.json` source starting `fixture`) answers
+  synthetic values (`source "fixture:synthetic"`, no request; the AI runs carry made-up offsets on local days 2 and 3
+  so the "disagree" state shows).
+- *The memory cache.* One fetch per incident (a per-incident lock), kept 6 h from the clock time it was made, 30 min
+  when a model failed, 10 min when all did; the comparison and the outlook share it. A provider failure is never an
+  HTTP error: the model, or the whole answer, is `unavailable` with a plain-words reason (`weather/copy.py`).
+- *Bands.* Per model and hour, the 10th / 50th / 90th percentile across its runs (order statistics,
+  `inverted_cdf`), raw model output (no anchoring), on `t_ms` = the current whole hour to +240 h (241 hours). A model
+  whose last hour has no value carries the out-of-reach reason ("NOAA HRRR (3 km) reaches 48 hours ahead; later hours are empty.").
+- *Days.* Ten local days in the fire's time zone (23 h and 25 h on DST days; the first day starts at its local
+  midnight even though values start at the current hour). Per family (physics: the physics ensembles pooled; AI: the
+  AI ensembles) the middle run (p50 across the pooled runs) is taken only at the day's 00 / 06 / 12 / 18 UTC hours
+  where both families have values; the day's family value is the highest wind, lowest humidity and highest
+  temperature over those hours. A variable disagrees when the two values differ by more than its threshold (wind
+  3 m/s, humidity 10 points, temperature 3 °C; exactly the threshold does not). A day is `complete` when all its
+  sample hours inside the 240 h are compared and both families have values.
+- *Outlook.* Per local day (today from the current hour) and allowed ensemble row (registry order; a model without
+  data has `members 0` and nulls): `members_dry_windy` = runs with at least one hour of humidity at or below 15 % and
+  wind at or above 6.7056 m/s (both boundaries count; a missing value never counts), `ffwi_p50_max` (the highest
+  middle-run Fosberg index, `spread.moisture.ffwi`), `wind_p90_max_ms`, `rh_p10_min_pct`.
+- *Historical bundles* answer `state "live_only"` with empty `t_ms`, `models` and `days` (the outlook keeps its model
+  rows) and the reason "Model comparison is for live fires only: ..." / "The model fire-weather outlook is for live
+  fires only: ...".
+- *Example answers* for the web tests are in `web/src/api/__fixtures__/models/` (`uv run python -m
+  fire3d.weather.examples`); `backend/tests/test_model_fixtures.py` fails when they are out of date.
 
 **The forecast ledger** lives in `data/ledger/` (gitignored, like all of `data/`): `index.sqlite` (WAL, 5 s busy
 timeout), `records/<hazard>/<yyyy>/<mm>/<safe id>/record.json` plus compact payloads, `promotions.jsonl` and

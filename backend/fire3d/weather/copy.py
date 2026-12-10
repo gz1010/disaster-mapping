@@ -32,6 +32,13 @@ COMPARE_LIVE_ONLY = ("Model comparison is for live fires only: weather services 
                      "days.")
 COMPARE_MODEL_UNAVAILABLE = "{label}: no data could be fetched just now."
 COMPARE_OUT_OF_REACH = "{label} reaches {reach_h} hours ahead; later hours are empty."
+# backend-ai-weather additions (not in PLAN-7 6.1; contract7/backend-ai-weather.md): the outlook's own live-only
+# sentence, every model failing at once, and the app's own daily request budget (config.OPEN_METEO_DAILY_SOFT_CAP)
+OUTLOOK_LIVE_ONLY = ("The model fire-weather outlook is for live fires only: weather services keep these forecasts for "
+                     "about 90 days.")
+COMPARE_ALL_UNAVAILABLE = "No weather model data could be fetched just now. Try again in a few minutes."
+COMPARE_BUDGET = ("Disaster Mapping's daily budget of weather requests is used up; model data return after the reset "
+                  "(00:00 UTC).")
 
 
 def ensemble_past_held(label: str, time: str, n: int) -> str:

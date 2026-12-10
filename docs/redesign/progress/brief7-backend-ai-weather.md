@@ -28,3 +28,19 @@ fire-weather outlook routes, and (cut line) the count layers. Ports for this run
     Both runs moved to the x2 downsampled grid (62.5 m) after one member passed the 20 s per-member cap (slowest
     member about 25 s). So the coarse fallback comes from this computer's two workers, not from AIFS's 51 members.
     The user's Mac runs up to 10 workers.
+
+## M2: weather models, model comparison (routes)
+
+- `GET /api/weather-models` serves the allowed registry rows only (a test adds a not-allowed row and checks it is
+  never served), `anchor_order`, `served_ms`; `public, max-age=3600`.
+- `weather/compare.py`: one fetch per live fire (HRRR 4 days, then GFS 31, ECMWF 51, ECMWF AIFS 51 for 11 days:
+  4 requests; RRFS as a fifth only when HRRR has no forecast hours or answered HTTP 400). Memory cache per incident:
+  6 h from the clock time it was made, 30 min when a model failed, 10 min when all did. Over the app's daily budget,
+  only cached answers.
+- Day values only at 00/06/12/18 UTC; the 3-hourly against 6-hourly test checks UTC, Los Angeles and Kolkata days,
+  and also that the same data compared over every hour would disagree (so the test bites).
+- `weather/synthetic.py`: fixture bundles answer made-up values (no request).
+- Example answers: `web/src/api/__fixtures__/models/` (5 files), made by `uv run python -m fire3d.weather.examples`,
+  checked by `tests/test_model_fixtures.py`.
+- New strings in `weather/copy.py`: `OUTLOOK_LIVE_ONLY`, `COMPARE_ALL_UNAVAILABLE`, `COMPARE_BUDGET`.
+- Hook for backend-ledger: `compare.after_fetch(fetch)` runs once after every live fetch (a no-op here).
