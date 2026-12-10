@@ -141,7 +141,8 @@ export function readUrlParams(): UrlParams {
 }
 
 /** Absolute link to the current view. Brief 7: the exact-view link (share/exactView.ts: the event, time, camera, layers,
- *  run and a safe selected point); copy it with share/sharedView.ts copyExactView(). */
+ *  run, and the selected point unless it is a device location or a searched address); copy it with
+ *  share/sharedView.ts copyExactView(). */
 export function shareUrl(): string {
   return buildExactViewUrl(shareStateNow())
 }

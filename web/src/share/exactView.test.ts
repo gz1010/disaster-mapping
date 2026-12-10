@@ -47,6 +47,9 @@ describe('building a link', () => {
     expect(u.searchParams.get('incident')).toBe('2026-ridge')
     expect(u.searchParams.get('run')).toBe('fx-001')
     expect(u.searchParams.get('shared')).toBe(String(SHARED))
+    // commas stay readable, and parse the same
+    expect(url).toContain('view=-121.41935,36.19495,11.24,330,0')
+    expect(url).toContain('sel=36.19495,-121.41935')
   })
 
   it('writes the time minute-rounded, always for a fire (even when it is the default)', () => {

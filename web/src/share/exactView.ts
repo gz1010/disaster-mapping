@@ -1,9 +1,9 @@
 // Exact-view links (brief 7, PLAN-7 §5.4, D11, D16, D17; CONTRACT §18.3; ui-ideas E2, the link part). A link that
 // reopens this view: the hazard and event, the workspace, preset, perspective, basemap and units, the camera (`view`),
-// the timeline time (`t`, always for a fire), the selected point (`sel`, only when it is safe to share: D11), the layers
-// that differ from the defaults (`lyr`), the forecast run (`run`, never from the Public view: D17), the flood time step
-// (`fstep`, the flood handle in ms, minute-rounded like `t`: N2) and when the link was made (`shared`, which shows the
-// banner).
+// the timeline time (`t`, always for a fire), the selected point (`sel`, only from a map click, typed coordinates, an
+// event or the fire: D11), the layers that differ from the defaults (`lyr`), the forecast run (`run`, never from the
+// Public view: D17), the flood time step (`fstep`, the flood handle in ms, minute-rounded like `t`: N2) and when the link
+// was made (`shared`, which shows the banner).
 //   buildExactViewUrl(state)  pure: the link of a snapshot of the stores (shareStateNow() takes the snapshot)
 //   parseExactView(search)    pure: what a link asks for, or null when it is not a shared link (no `shared=`)
 //   applyExactView(v)         once on start-up (ui/share/ExactViewSync.tsx): each part waits for what it needs (the
@@ -108,6 +108,8 @@ export function buildExactView(s: ShareState): { url: string; pointLeftOut: bool
   // the run: a fire with a selected run, never from the Public view (D17: a run id names its ensemble)
   if (s.event && s.runId && !isPublicView(s)) byHazard(s.event.hazard, { fire: () => p.set('run', s.runId!), flood: () => undefined })()
   p.set('shared', String(Math.round(s.sharedMs)))
+  // commas stay readable ("view=-121.43,36.2,11.4,20,0"): a comma is not a separator in a query, so it parses the same
+  u.search = p.toString().replace(/%2C/gi, ',')
   return { url: u.toString(), pointLeftOut: sel != null && !pointOk }
 }
 

@@ -1,6 +1,6 @@
 /* Exact-view links (brief 7, PLAN-7 §5.4; web-odds-links): the "Shared view" banner (ui/share/SharedViewBanner.tsx).
    It reuses the info banner (overlays.css .banner .banner-info: glass, hairline, grey text) and adds its two buttons and
-   its note lines. No new colours: greys and the hairline; the icon keeps the info banner's colour.
+   its note lines. No new colours: greys and the hairline (the link icon is grey too).
    Phones (the app's 760 px narrow query): the full width less 16 px each side, the text wraps, 44 px buttons below it.
    Reduced motion: no entrance animation. */
 
@@ -10,6 +10,7 @@
 }
 .share-banner > svg {
   margin-top: 3px;
+  color: var(--text-3); /* grey, not the info banner's accent: a link is neither model output nor a warning */
 }
 .share-banner-text {
   display: flex;
