@@ -44,3 +44,13 @@ fire-weather outlook routes, and (cut line) the count layers. Ports for this run
   checked by `tests/test_model_fixtures.py`.
 - New strings in `weather/copy.py`: `OUTLOOK_LIVE_ONLY`, `COMPARE_ALL_UNAVAILABLE`, `COMPARE_BUDGET`.
 - Hook for backend-ledger: `compare.after_fetch(fetch)` runs once after every live fetch (a no-op here).
+
+## M3: fire-weather outlook
+
+- `weather/outlook.py` (route in M2): per local day and allowed ensemble row, runs with a dry and windy hour
+  (humidity ≤ 15 % and wind ≥ 6.7056 m/s in the same hour; both boundaries count, a 1e-9 allowance for float noise),
+  highest middle-run FFWI, highest p90 wind, lowest p10 humidity. Today counts from the current whole hour.
+- `tests/test_weather_outlook.py` (21 tests): the boundaries (15 % and 6.7056 m/s count, 15.01 % and 6.70 m/s do
+  not, missing values never count), same-hour rule, order statistics, ten local days, DST days (25 h on Nov 1, 2026;
+  23 h on Mar 8, 2026) with the last local hour kept on its own day, zero days when nothing was fetched, empty rows
+  for a model without data or beyond its reach, live-only, contract checks.

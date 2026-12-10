@@ -32,6 +32,7 @@ from . import registry
 RH_MAX_PCT = 15.0
 MPH_TO_MS = 0.44704
 WIND_MIN_MS = 15.0 * MPH_TO_MS                # 6.7056 m/s: 15 mph exactly (N6)
+EPS = 1e-9                                    # float noise only: a value at a boundary counts
 
 
 def thresholds() -> dict:
@@ -44,7 +45,7 @@ def dry_windy(rh_pct: np.ndarray, wind_ms: np.ndarray) -> np.ndarray:
     rh = np.asarray(rh_pct, dtype=np.float64)
     w = np.asarray(wind_ms, dtype=np.float64)
     with np.errstate(invalid="ignore"):
-        return np.isfinite(rh) & np.isfinite(w) & (rh <= RH_MAX_PCT) & (w >= WIND_MIN_MS)
+        return np.isfinite(rh) & np.isfinite(w) & (rh <= RH_MAX_PCT + EPS) & (w >= WIND_MIN_MS - EPS)
 
 
 def _ensembles(fetch: C.Fetch) -> list[C.ModelSeries]:
