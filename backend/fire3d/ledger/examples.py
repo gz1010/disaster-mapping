@@ -133,16 +133,21 @@ def _example_records(at: int, version: str) -> list[tuple[dict, dict[str, bytes]
 
     a, b, c = (f"2026-example-fire-{x}" for x in "abc")
     d = "2025-example-fire-d"
+    # only the registry names a weather model (CONTRACT 18.0): the first 3 km anchor (HRRR) and its fallback in
+    # testing (RRFS), the default ensemble (GFS 31) and the ensemble in testing (the AI model)
+    anchor, anchor_testing = registry.anchor_ids()[:2]
+    ens = registry.default_ensemble("live")
+    ens_testing = next(m for m in registry.ensemble_ids() if registry.is_shadow(m))
     return [
-        fire(a, "fx-1", at - 100 * HOUR, ["gfs025", "hrrr"]),                 # ended: the GFS row is "too few"
-        fire(a, "fx-2", at - 2 * HOUR, ["gfs025", "hrrr"]),
-        fire(b, "fx-1", at - 30 * HOUR, ["gfs025", "hrrr"]),
-        fire(b, "fx-2", at - 3 * HOUR, ["gfs025", "rrfs_conus"]),             # RRFS anchor: its own row, in testing
-        fire(a, "fx-3", at - 2 * HOUR, ["ecmwf_aifs025", "hrrr"]),            # the AI model, in testing
-        fire(c, "fx-1", at - 80 * HOUR, ["hrrr"]),                            # no ensemble (perturbed)
-        fire(d, "fx-1", at - 400 * HOUR, ["gfs025", "hrrr"], mode="historical"),   # back-tests: counted apart
-        fire(d, "fx-2", at - 390 * HOUR, ["gfs025", "hrrr"], mode="historical"),
-        *(weather(m, at - 2 * HOUR) for m in ("hrrr", "gfs025", "ecmwf_aifs025")),
+        fire(a, "fx-1", at - 100 * HOUR, [ens, anchor]),                      # ended: the default row is "too few"
+        fire(a, "fx-2", at - 2 * HOUR, [ens, anchor]),
+        fire(b, "fx-1", at - 30 * HOUR, [ens, anchor]),
+        fire(b, "fx-2", at - 3 * HOUR, [ens, anchor_testing]),                # RRFS anchor: its own row, in testing
+        fire(a, "fx-3", at - 2 * HOUR, [ens_testing, anchor]),                # the AI model, in testing
+        fire(c, "fx-1", at - 80 * HOUR, [anchor]),                            # no ensemble (perturbed)
+        fire(d, "fx-1", at - 400 * HOUR, [ens, anchor], mode="historical"),   # back-tests: counted apart
+        fire(d, "fx-2", at - 390 * HOUR, [ens, anchor], mode="historical"),
+        *(weather(m, at - 2 * HOUR) for m in (anchor, ens, ens_testing)),
         nwm("short_range", at - 2 * HOUR, at - HOUR, at + 16 * HOUR),
         nwm("analysis_assimilation", at - 2 * HOUR, at - 25 * HOUR, at - HOUR),   # kept, not counted
         gauge("EXRF1", at - 60 * HOUR),
