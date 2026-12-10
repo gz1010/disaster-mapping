@@ -30,7 +30,7 @@ checked and kept; the rest was written in this run.
     once and ends with "Words explained: {word} ›".
   - Two existing tests adjusted for the new dotted words: OverviewPanel's details rows are now left plain;
     FloodLegend's chip checks compare text without tags.
-- 2026-12-10 · **M3 phones, reduced motion, keyboard, guards** (this commit).
+- 2026-12-10 · **M3 phones, reduced motion, keyboard, guards** (1a20e20).
   - On phones the card is a bottom sheet: aria-modal, Tab kept inside, 44 px close button, a backdrop.
   - The sheet and the backdrop animate only under `prefers-reduced-motion: no-preference`. The "i" is 32 px on touch
     screens.

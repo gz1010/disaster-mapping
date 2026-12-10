@@ -1,7 +1,7 @@
 # Brief 7 · web-glossary-cards · as built
 
 P4 G2 web (PLAN-7 §6.5, §5.5, §7.4; CONTRACT §18.4). Three milestones, each committed and pushed: M1 fec9cf2, M2
-2a56379, M3 (the commit that adds this note). This role was resumed after a cut-off: the earlier agent's uncommitted
+2a56379, M3 1a20e20. This role was resumed after a cut-off: the earlier agent's uncommitted
 glossary data, view helpers and word matcher were kept and finished; everything else was written here. This note lists
 the names later roles use and every place the build differs from PLAN-7.
 
