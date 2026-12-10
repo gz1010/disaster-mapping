@@ -3,7 +3,10 @@
 * ``fire3d.http`` is blocked from reaching the network in every test (autouse ``_offline_http``); install your
   own ``httpx.MockTransport`` via ``monkeypatch.setattr(fire3d.http, "_transport", ...)`` or mark a test
   ``@pytest.mark.network`` to opt out.
-* ``tmp_data_dir`` points DATA_DIR / INCIDENTS_DIR / CACHE_DIR at a temp dir.
+* ``tmp_data_dir`` points DATA_DIR / INCIDENTS_DIR / CACHE_DIR (and, brief 7, LEDGER_DIR) at a temp dir.
+* Brief 7 (PLAN-7 3.5, critique F6): tests never write to the real forecast ledger ``data/ledger/``. A session fixture
+  points ``config.LEDGER_DIR`` at a temporary folder before any other fixture runs, and the autouse ``_temp_ledger``
+  gives every test a fresh one of its own. A test that wants the ledger off sets ``LEDGER_ENABLED`` itself.
 * ``fixture_bundle`` / ``fixture_live_bundle`` are the synthetic bundles from ``scripts/make_fixture.py``
   (read-only; skipped when missing).
 * Floods (brief 5, PLAN-5 7.1, C25): ``flood_fixture_data`` is a session-scoped data dir in which
@@ -44,15 +47,35 @@ def _offline_http(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatc
     fhttp.reset_down_memos()        # a failure remembered by one test never leaks into the next
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _session_ledger(tmp_path_factory: pytest.TempPathFactory):
+    """Brief 7 (F6): the forecast ledger of the whole test session is a temporary folder, set before any other
+    fixture (session fixtures included) can record a forecast; the real ``data/ledger/`` is never written."""
+    real = f3config.LEDGER_DIR
+    f3config.LEDGER_DIR = tmp_path_factory.mktemp("ledger-session")
+    yield f3config.LEDGER_DIR
+    f3config.LEDGER_DIR = real
+
+
+@pytest.fixture(autouse=True)
+def _temp_ledger(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Brief 7 (F6): a fresh, empty forecast ledger folder for every test (``tmp_data_dir`` moves it into its data
+    folder). Read at call time by ``fire3d.ledger``, so this patch takes effect everywhere."""
+    d = tmp_path_factory.mktemp("ledger")
+    monkeypatch.setattr(f3config, "LEDGER_DIR", d)
+    return d
+
+
 @pytest.fixture
 def tmp_data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Temp DATA_DIR (with ``incidents/``) and CACHE_DIR for one test."""
+    """Temp DATA_DIR (with ``incidents/``), CACHE_DIR and (brief 7) LEDGER_DIR for one test."""
     data = tmp_path / "data"
     (data / "incidents").mkdir(parents=True)
     monkeypatch.setattr(f3config, "DATA_DIR", data)
     monkeypatch.setattr(f3config, "INCIDENTS_DIR", data / "incidents")
     monkeypatch.setattr(f3config, "FLOODS_DIR", data / "floods")
     monkeypatch.setattr(f3config, "CACHE_DIR", data / "cache")
+    monkeypatch.setattr(f3config, "LEDGER_DIR", data / "ledger")
     monkeypatch.setenv("FIRE3D_DATA_DIR", str(data))
     monkeypatch.setenv("FIRE3D_CACHE_DIR", str(data / "cache"))
     return data

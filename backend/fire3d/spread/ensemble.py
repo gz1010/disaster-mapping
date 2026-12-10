@@ -1148,6 +1148,25 @@ def _model_info(settings: SpreadSettings, res_m: float) -> dict:
     }
 
 
+def ledger_mode(bundle_mode: str, start_ms: int | None) -> str:
+    """Brief 7 (PLAN-7 D15): ``live`` for a run on a live bundle without a given start (made before the period it
+    covers happened: the live loop's runs, Command's and Forensic's normal live run), else ``historical`` (a back-test:
+    a given start, or a past-event bundle)."""
+    return "live" if bundle_mode == "live" and start_ms is None else "historical"
+
+
+def record_in_ledger(bdir: Path, run_id: str, setup: ForecastSetup, mode: str) -> None:
+    """Save a ready run in the forecast ledger (brief 7, PLAN-7 3.5). Never raises: the ledger's hook is guarded, and
+    this guard also covers its import, so a ledger failure never marks a finished run as failed."""
+    try:
+        from ..ledger import hooks
+
+        hooks.record_fire_run(bdir, run_id, setup=setup, mode=mode)
+    except Exception as e:  # noqa: BLE001 - the ledger never fails a forecast
+        log.warning("forecast %s: not saved in the forecast ledger: %s", run_id,
+                    config.mask_secrets(f"{type(e).__name__}: {e}")[:300])
+
+
 def run_forecast(
     bundle_dir: Path,
     start_ms: int | None = None,
@@ -1159,6 +1178,7 @@ def run_forecast(
     settings: SpreadSettings | None = None,
     workers: int | None = None,
     budget_s: float | None = None,
+    ledger: bool = True,
 ) -> ForecastManifest:
     """Run every member, write ``forecasts/{run_id}/`` (forecast.json + p10/p50/p90, burn_probability,
     flame_length_p50) and prepend its ForecastSummary to ``manifest.forecasts`` (running -> ready / error).
@@ -1166,7 +1186,8 @@ def run_forecast(
     Defaults (SPEC 6): live start = ``time_range.now_ms`` (the latest observation, which can be a confirmed satellite
     pass after the last detection), historical = ignition + 24 h; ``"auto"`` ensemble = the registry's default live
     ensemble (live) / perturbed (historical). Keyword extras: ``settings`` (spread_adjustment, crown, ...),
-    ``workers`` and ``budget_s`` (0 disables the downsample fallback).
+    ``workers`` and ``budget_s`` (0 disables the downsample fallback), ``ledger`` (brief 7: False keeps a ready run
+    out of the forecast ledger; validation code passes it).
 
     Errors while setting up (no bundle/static inputs, bad start or horizon, no weather) raise before any manifest
     entry exists; failures after that mark the entry and forecast.json "error" and raise :class:`ForecastError`.
@@ -1274,6 +1295,8 @@ def run_forecast(
         _put_entry(bdir, _summary_entry(run_id, "ready", issued, setup, n), issued)
         progress("write", 1.0, f"forecast {run_id} ready")
         log.info("forecast %s ready: %d members, %.1f s", run_id, n, doc["runtime_s"])
+        if ledger:
+            record_in_ledger(bdir, run_id, setup, ledger_mode(setup.mode, start_ms))
         return fm
     except Exception as e:
         err = config.mask_secrets(f"{type(e).__name__}: {e}")
