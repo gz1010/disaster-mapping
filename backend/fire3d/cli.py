@@ -9,6 +9,8 @@ Commands:
   ``forecast <id-or-name> [--start ISO] [--horizon 72] [--ensemble auto] [--members N]``
   ``hindcast <id-or-name> --start ISO [...]``                      forecast from a past moment and print its skill
   ``serve [--port 8710] [--host 127.0.0.1] [--reload] [--live/--no-live] [--auto-build/--no-auto-build]``
+  ``cache status|trim [--max-mb N]``                                the download caches (brief 7)
+  ``ledger status [--reindex]|backfill|thin|remove --provider <id>``  the forecast ledger in data/ledger (brief 7)
 
 Incidents can be given by id or by (partial, case-insensitive) name, e.g. ``build eaton``; floods likewise from the
 live flood list, e.g. ``build-flood "grand river"``. Modules are imported
@@ -389,6 +391,78 @@ def _cmd_cache_trim(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_ledger_status(args: argparse.Namespace) -> int:
+    """Records by hazard and mode, bytes, the cap and a warning line at 80 % of it (brief 7, PLAN-7 3.5 and D7)."""
+    from .ledger import store
+    from .timeutil import ms_to_iso
+
+    base = store.root()
+    print(f"ledger folder: {base}  ({'on' if store.enabled() else 'switched off (FIRE3D_LEDGER=0)'})")
+    if args.reindex:
+        if (base / store.RECORDS_DIR).is_dir():
+            print(f"index rebuilt from {store.reindex()} record files")
+        else:
+            print("nothing to reindex: no records folder")
+    if not (base / store.INDEX_NAME).is_file():
+        print("No forecasts recorded yet.")
+        print(f"cap: {_mb(store.cap_bytes())} MB (FIRE3D_LEDGER_MAX_MB)")
+        return 0
+    t = store.totals()
+    counts = store.status_counts()
+    print(f"  {'hazard/mode':<22} {'records':>8} {'MB':>10}")
+    for key, row in counts["by_mode"].items():
+        print(f"  {key:<22} {row['records']:>8} {_mb(row['bytes']):>10}")
+    st = ", ".join(f"{k} {v}" for k, v in counts["by_status"].items()) or "none"
+    print(f"records: {t['records']} kept ({st})")
+    if t["oldest_ms"] is not None:
+        print(f"issued from {ms_to_iso(t['oldest_ms'])} to {ms_to_iso(t['newest_ms'])}")
+    cap = t["cap_bytes"]
+    share = 100.0 * t["bytes"] / cap if cap > 0 else 0.0
+    print(f"size: {_mb(t['bytes'])} MB of the {_mb(cap)} MB cap (FIRE3D_LEDGER_MAX_MB)" + (f", {share:.0f} %" if cap else ""))
+    if t["warn"]:
+        print(f"WARNING: the forecast record is {share:.0f} % full. The oldest saved maps will be thinned first; the "
+              "small records are kept. Raise FIRE3D_LEDGER_MAX_MB to keep more.")
+    for line in store.removals()[-3:]:
+        print(f"removed: {line.get('records')} records of provider {line.get('provider')} at "
+              f"{ms_to_iso(int(line.get('at_ms') or 0))}")
+    return 0
+
+
+def _cmd_ledger_backfill(args: argparse.Namespace) -> int:
+    """Record the ready fire runs, gauge forecasts and NWM series already on disk that the ledger does not hold."""
+    from .ledger import hooks, store
+
+    if not store.enabled():
+        print("the forecast ledger is switched off (FIRE3D_LEDGER=0): nothing recorded")
+        return 0
+    out = hooks.backfill()
+    print(f"recorded {out['new_records']} new records ({out['fire_runs']} fire runs checked, "
+          f"{out['flood_records']} flood records) in {store.root()}")
+    return 0
+
+
+def _cmd_ledger_thin(args: argparse.Namespace) -> int:
+    """Thin now: fire-run maps older than 30 days, then the oldest maps while over the cap."""
+    from .ledger import store
+
+    cap = None if args.max_mb is None else int(max(0.0, float(args.max_mb)) * 1024 * 1024)
+    out = store.thin(cap=cap)
+    print(f"thinned {out['by_age']} records by age and {out['by_cap']} for the cap; freed {_mb(out['freed_bytes'])} MB; "
+          f"ledger now {_mb(out['bytes'])} MB (cap {_mb(out['cap_bytes'])} MB)")
+    if out["over_cap"]:
+        print("still over the cap: only the small records are left to keep")
+    return 0
+
+
+def _cmd_ledger_remove(args: argparse.Namespace) -> int:
+    """Removal by provider: mark its records removed and delete their payloads (logged in removed.jsonl)."""
+    from .ledger import store
+
+    line = store.remove_provider(args.provider)
+    print(f"removed {line['records']} records of provider {line['provider']!r}; freed {_mb(line['bytes'])} MB")
+    return 0
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
@@ -449,6 +523,20 @@ def build_parser() -> argparse.ArgumentParser:
     kt = ksub.add_parser("trim", help="trim the HTTP, OPERA and Sentinel caches to the cap now (oldest written first)")
     kt.add_argument("--max-mb", type=float, default=None, help="cap in MB (default: FIRE3D_CACHE_MAX_MB, 1024)")
     kt.set_defaults(func=_cmd_cache_trim)
+
+    lg = sub.add_parser("ledger", help="the forecast ledger in data/ledger: status, backfill, thin, remove by provider")
+    lsub = lg.add_subparsers(dest="ledger_command", metavar="<action>", required=True)
+    ls = lsub.add_parser("status", help="records by hazard and mode, bytes, the cap (warning at 80 %%)")
+    ls.add_argument("--reindex", action="store_true", help="rebuild index.sqlite from the record files first")
+    ls.set_defaults(func=_cmd_ledger_status)
+    lsub.add_parser("backfill", help="record ready runs, gauge forecasts and NWM series already on disk").set_defaults(
+        func=_cmd_ledger_backfill)
+    lt = lsub.add_parser("thin", help="thin old fire-run maps now, then the oldest while over the cap")
+    lt.add_argument("--max-mb", type=float, default=None, help="cap in MB (default: FIRE3D_LEDGER_MAX_MB, 1024)")
+    lt.set_defaults(func=_cmd_ledger_thin)
+    lr = lsub.add_parser("remove", help="remove every record of one provider (a licence change)")
+    lr.add_argument("--provider", required=True, help='provider id as records name it, e.g. "open-meteo", "nws"')
+    lr.set_defaults(func=_cmd_ledger_remove)
 
     s = sub.add_parser("serve", help="run the API (uvicorn fire3d.api.app:app)")
     s.add_argument("--host", default="127.0.0.1")

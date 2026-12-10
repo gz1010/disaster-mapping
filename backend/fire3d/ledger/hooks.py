@@ -10,7 +10,9 @@ recorded (a record id, or a count) and does nothing when the ledger is switched 
   ``historical`` (D15).
 * :func:`ensure_fire_run` (``api/live.py`` pruning, before a run is dropped; ``ledger backfill``): the same record for a
   run that has none yet (made before the ledger existed, or whose hook failed). Its mode comes from the bundle: a run
-  of unknown start on a live bundle counts as ``live``.
+  of unknown start on a live bundle counts as ``live``; a run scored against what burned (``skill``) is a back-test,
+  so ``historical``.
+* :func:`backfill` (``ledger backfill``): the above for everything already on disk.
 * :func:`record_gauge_forecasts` (``floods/live.py``, ``floods/build.py``): one ``official`` record per member gauge
   per NWS forecast issue time, ``flood/<flood>/<NWSLI>/<issued_ms>``, with the forecast rows of that issue verbatim,
   the issuer (the River Forecast Center as NWS names it) and the gauge's NWS page.
@@ -230,7 +232,9 @@ def _record_fire_run(bdir: Path, run_id: str, setup: Any = None, mode: str | Non
     rid = f"fire/{incident}/{run_id}"
     if store.exists(rid):
         return rid
-    rec = fire_record(fdoc, manifest, mode or _bundle_mode(manifest))
+    if mode is None:
+        mode = "historical" if fdoc.get("skill") else _bundle_mode(manifest)
+    rec = fire_record(fdoc, manifest, mode)
     payloads = {"forecast.json": raw, **compact.fire_layer_payloads(bdir, fdoc)}
     members = getattr(setup, "members", None)
     if members:
@@ -437,3 +441,36 @@ def record_weather_at_fire(incident_id: str, fetch: Any) -> int:
             model_status=row.status, issued_ms=int(m.fetched_ms), start_ms=min(have), end_ms=max(have))
         n += int(_write(rec, {"weather.json": compact.json_bytes(payload)}))
     return n
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Backfill (``ledger backfill``)
+# ---------------------------------------------------------------------------------------------------------------
+def backfill() -> dict:
+    """Record what is already on disk and not in the ledger: every ready fire run of every incident bundle (mode from
+    its bundle and start, as :func:`ensure_fire_run`), and the gauge forecasts and NWM series of every ready flood
+    bundle. Each record is guarded on its own. Returns ``{"fire_runs", "flood_records", "new_records"}``."""
+    from ..floods import store as fstore
+
+    out = {"fire_runs": 0, "flood_records": 0, "new_records": 0}
+    if not store.enabled():
+        return out
+    before = len(store.index_rows())
+    for m in bundle.list_bundles():
+        iid = str(m.get("id") or "")
+        if not iid:
+            continue
+        try:
+            bdir = bundle.bundle_dir(iid)
+        except ValueError:
+            continue
+        for f in m.get("forecasts") or []:
+            if isinstance(f, dict) and f.get("status") == "ready" and f.get("run_id"):
+                if ensure_fire_run(bdir, str(f["run_id"])):
+                    out["fire_runs"] += 1
+    for fm in fstore.list_flood_bundles():
+        fid = str(fm.get("id") or "")
+        if fid:
+            out["flood_records"] += int(record_flood_bundle(fid) or 0)
+    out["new_records"] = len(store.index_rows()) - before
+    return out

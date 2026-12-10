@@ -350,3 +350,169 @@ def reindex(base: Path | None = None) -> int:
         for rec, rel, nbytes in found:
             _insert(conn, rec, rel, nbytes)
     return len(found)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Thinning and the cap (PLAN-7 3.5, D7) and removal by provider
+# ---------------------------------------------------------------------------------------------------------------
+FIRE_RUN_PRODUCT = "spread_ensemble"
+THIN_AFTER_DAYS = 30                      # fire-run payloads older than this: one run per 6 h per fire and weather set
+THIN_DAILY_AFTER_DAYS = 365               # older than this: one per day
+THIN_STEP_MS = 6 * 3_600_000
+DAY_MS = 24 * 3_600_000
+# small payloads that are the record itself: thinning never drops them (removal by provider does)
+KEPT_PAYLOADS = frozenset({"forecast.json", "gauge.json", "series.json", "weather.json"})
+
+
+def _drop_payloads(base: Path, rel: str, status: str, keep: frozenset[str]) -> tuple[bool, int, int]:
+    """Delete a record's payload files except ``keep`` and set its ``status``; ``(changed, freed, folder bytes)``.
+    Thinning (``keep`` = :data:`KEPT_PAYLOADS`) changes nothing when there is nothing left to drop."""
+    d = base / rel
+    rec = _read_json(d / RECORD_JSON)
+    if not isinstance(rec, dict):
+        return False, 0, 0
+    names = [str(f.get("name") or "") for f in rec.get("files") or [] if isinstance(f, dict)]
+    names = [n for n in names if n and n not in keep and n != RECORD_JSON and "/" not in n and not n.startswith(".")]
+    present = [n for n in names if (d / n).is_file()]
+    if status == "thinned" and (not present or rec.get("status") == "removed"):
+        return False, 0, folder_bytes(d)
+    before = folder_bytes(d)
+    for n in present:
+        (d / n).unlink(missing_ok=True)
+    rec["status"] = status                    # the files list stays as a receipt of what was recorded
+    bundle.atomic_write_bytes(d / RECORD_JSON, compact.json_bytes(rec))
+    after = folder_bytes(d)
+    return True, max(0, before - after), after
+
+
+def _set_status(base: Path, changes: list[tuple[str, int, str]]) -> None:
+    if changes:
+        with connect(base) as conn:
+            conn.executemany("UPDATE records SET status = ?, bytes = ? WHERE id = ?", changes)
+
+
+def age_thin_ids(rows: list[dict], now: int) -> list[str]:
+    """Fire runs to thin by age: older than 30 days, one run kept per 6 h (older than 365 days: per UTC day) per fire
+    and weather set (its ``models``, so a shadow model's runs are thinned among themselves); the earliest run of
+    each step is kept."""
+    groups: dict[tuple, list[dict]] = {}
+    for r in rows:
+        if r["product"] != FIRE_RUN_PRODUCT or r["status"] == "removed":
+            continue
+        age = now - int(r["issued_ms"])
+        if age <= THIN_AFTER_DAYS * DAY_MS:
+            continue
+        step = DAY_MS if age > THIN_DAILY_AFTER_DAYS * DAY_MS else THIN_STEP_MS
+        key = (r["where_id"], tuple(r["models"]), step, int(r["issued_ms"]) // step)
+        groups.setdefault(key, []).append(r)
+    out = []
+    for g in groups.values():
+        g.sort(key=lambda r: (int(r["issued_ms"]), r["id"]))
+        out.extend(r["id"] for r in g[1:] if r["status"] == "recorded")
+    return sorted(out)
+
+
+def thin(now: int | None = None, *, cap: int | None = None) -> dict:
+    """Thin the ledger: fire-run payloads by age (:func:`age_thin_ids`), then, while the ledger is over its cap
+    (``LEDGER_MAX_BYTES``, 0 = none), the droppable payloads of the oldest records first. A thinned record keeps its
+    ``record.json`` and its small JSON payload (``status "thinned"``); no record is ever deleted. Returns
+    ``{"by_age", "by_cap", "freed_bytes", "bytes", "cap_bytes", "over_cap"}``."""
+    base = root()
+    now = now_ms() if now is None else int(now)
+    cap = cap_bytes() if cap is None else int(cap)
+    rows = index_rows(base)
+    out = {"by_age": 0, "by_cap": 0, "freed_bytes": 0, "bytes": 0, "cap_bytes": cap, "over_cap": False}
+    if not rows:
+        return out
+    by_id = {r["id"]: r for r in rows}
+    total = sum(int(r["bytes"]) for r in rows if r["status"] != "removed") + top_level_bytes(base)
+    changes: list[tuple[str, int, str]] = []
+    for rid in age_thin_ids(rows, now):
+        r = by_id[rid]
+        changed, freed, nbytes = _drop_payloads(base, r["path"], "thinned", KEPT_PAYLOADS)
+        if changed:
+            r["status"] = "thinned"
+            changes.append(("thinned", nbytes, rid))
+            out["by_age"] += 1
+            out["freed_bytes"] += freed
+            total -= freed
+    if cap > 0 and total > cap:
+        for r in sorted((r for r in rows if r["status"] == "recorded"), key=lambda r: (int(r["issued_ms"]), r["id"])):
+            if total <= cap:
+                break
+            changed, freed, nbytes = _drop_payloads(base, r["path"], "thinned", KEPT_PAYLOADS)
+            if changed:
+                r["status"] = "thinned"
+                changes.append(("thinned", nbytes, r["id"]))
+                out["by_cap"] += 1
+                out["freed_bytes"] += freed
+                total -= freed
+    _set_status(base, changes)
+    out["bytes"] = int(total)
+    out["over_cap"] = bool(cap > 0 and total > cap)
+    if out["by_age"] or out["by_cap"]:
+        log.info("ledger: thinned %d records by age and %d for the cap; freed %d bytes", out["by_age"], out["by_cap"],
+                 out["freed_bytes"])
+    if out["over_cap"]:
+        log.warning("ledger: still over its cap after thinning (%d of %d bytes); the small records are kept", total, cap)
+    return out
+
+
+def remove_provider(provider: str, now: int | None = None) -> dict:
+    """Removal by provider (a licence change): every record whose ``providers`` names ``provider`` is marked
+    ``removed`` and loses all its payload files; ``record.json`` stays, so the id is never recorded again, and the
+    lists and ``GET /api/ledger/{id}`` hide it. One line is appended to ``removed.jsonl``. Returns that line."""
+    base = root()
+    now = now_ms() if now is None else int(now)
+    provider = str(provider).strip()
+    line = {"at_ms": now, "provider": provider, "records": 0, "bytes": 0}
+    if not provider or not (base / INDEX_NAME).is_file():
+        return line
+    changes: list[tuple[str, int, str]] = []
+    for r in index_rows(base):
+        if provider not in r["providers"] or r["status"] == "removed":
+            continue
+        changed, freed, nbytes = _drop_payloads(base, r["path"], "removed", frozenset())
+        if changed:
+            changes.append(("removed", nbytes, r["id"]))
+            line["records"] += 1
+            line["bytes"] += freed
+    _set_status(base, changes)
+    with open(base / REMOVED_NAME, "ab") as fh:
+        fh.write(orjson.dumps(line) + b"\n")
+    log.info("ledger: removed %d records of provider %s (%d bytes)", line["records"], provider, line["bytes"])
+    return line
+
+
+def removals() -> list[dict]:
+    """The lines of ``removed.jsonl`` (oldest first); [] when there is none."""
+    try:
+        raw = (root() / REMOVED_NAME).read_bytes()
+    except OSError:
+        return []
+    out = []
+    for ln in raw.splitlines():
+        try:
+            d = orjson.loads(ln)
+        except orjson.JSONDecodeError:
+            continue
+        if isinstance(d, dict):
+            out.append(d)
+    return out
+
+
+def status_counts() -> dict:
+    """For ``ledger status``: records and bytes by (hazard, mode) and by status (removed records included)."""
+    rows = index_rows()
+    by_mode: dict[tuple[str, str], list[int]] = {}
+    by_status: dict[str, int] = {}
+    for r in rows:
+        by_status[r["status"]] = by_status.get(r["status"], 0) + 1
+        if r["status"] == "removed":
+            continue
+        k = (r["hazard"], r["mode"])
+        cell = by_mode.setdefault(k, [0, 0])
+        cell[0] += 1
+        cell[1] += int(r["bytes"])
+    return {"by_mode": {f"{h}/{m}": {"records": v[0], "bytes": v[1]} for (h, m), v in sorted(by_mode.items())},
+            "by_status": dict(sorted(by_status.items()))}
