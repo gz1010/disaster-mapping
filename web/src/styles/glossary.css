@@ -183,14 +183,25 @@
   scroll-margin-top: 64px;
 }
 
-/* a section button moves focus here (review R8): a ring for keyboard users only */
+/* a section button moves focus here (review R8): a ring for keyboard users only, drawn a little outside the heading
+   so it clears the words (no layout change) */
 .gl-section-title:focus {
   outline: none;
 }
 
 .gl-section-title:focus-visible {
+  position: relative;
+  /* the app's own ring (styles/theme.css :focus-visible) would sit tight on the words: the one below replaces it */
+  box-shadow: none;
+}
+
+.gl-section-title:focus-visible::after {
+  content: '';
+  position: absolute;
+  inset: -6px -8px -1px;
   border-radius: var(--radius-sm);
   box-shadow: var(--focus-ring);
+  pointer-events: none;
 }
 
 .gl-entry {
