@@ -1750,8 +1750,8 @@ class ScorecardCount(ContractModel):
     hazard: LedgerHazard
     product: LedgerProduct
     kind: LedgerKind
-    model_id: str | None
-    label: str
+    model_id: str | None                # not unique: a fire row's runs in testing (RRFS anchor) have their own row
+    label: str                          # unique within a block
     issuer: str
     model_status: ModelStatus | None
     forecasts: int
@@ -1804,9 +1804,9 @@ class Scorecard(ContractModel):
     min_events: int                     # 2
     min_forecasts: int                  # 16
     backtest: ScorecardBacktest
-    live: list[ScorecardCount]          # model output, mode "live" records only (D15)
+    live: list[ScorecardCount]          # model output, mode "live" records only (D15), never synthetic test data
     official: list[ScorecardCount]      # official products, mode "live" only; never averaged with model output
-    historical_runs: int                # records of mode "historical" (back-tests made in the app), counted apart
+    historical_runs: int                # fire runs of mode "historical" (back-tests made in the app), counted apart
     models: list[ModelCard]             # allowed models only (D1)
     ledger: LedgerTotals
 

@@ -234,8 +234,8 @@ export interface ScorecardCount {
   hazard: LedgerHazard
   product: LedgerProduct
   kind: LedgerKind
-  model_id: string | null
-  label: string
+  model_id: string | null // not unique: a fire row's runs in testing (RRFS anchor) have their own row
+  label: string // unique within a block
   issuer: string
   model_status: ModelStatus | null
   forecasts: number
@@ -286,9 +286,9 @@ export interface Scorecard {
   min_events: number // 2
   min_forecasts: number // 16
   backtest: ScorecardBacktest
-  live: ScorecardCount[] // model output, mode "live" records only (D15)
+  live: ScorecardCount[] // model output, mode "live" records only (D15); synthetic test data never counted
   official: ScorecardCount[] // official products, mode "live" only; a separate block, never averaged with model output
-  historical_runs: number // records of mode "historical" (back-tests made in the app), counted apart (D15)
+  historical_runs: number // fire runs of mode "historical" (back-tests made in the app), counted apart (D15)
   models: ModelCard[] // allowed models only (D1)
   ledger: LedgerTotals
 }

@@ -10,7 +10,8 @@ Commands:
   ``hindcast <id-or-name> --start ISO [...]``                      forecast from a past moment and print its skill
   ``serve [--port 8710] [--host 127.0.0.1] [--reload] [--live/--no-live] [--auto-build/--no-auto-build]``
   ``cache status|trim [--max-mb N]``                                the download caches (brief 7)
-  ``ledger status [--reindex]|backfill|thin|remove --provider <id>``  the forecast ledger in data/ledger (brief 7)
+  ``ledger status [--reindex]|backfill|thin|remove --provider <id>``  the forecast ledger in data/ledger (brief 7;
+                                                                    ``backfill --include-fixtures`` adds the demo bundles)
 
 Incidents can be given by id or by (partial, case-insensitive) name, e.g. ``build eaton``; floods likewise from the
 live flood list, e.g. ``build-flood "grand river"``. Modules are imported
@@ -435,9 +436,12 @@ def _cmd_ledger_backfill(args: argparse.Namespace) -> int:
     if not store.enabled():
         print("the forecast ledger is switched off (FIRE3D_LEDGER=0): nothing recorded")
         return 0
-    out = hooks.backfill()
+    out = hooks.backfill(include_fixtures=bool(getattr(args, "include_fixtures", False)))
     print(f"recorded {out['new_records']} new records ({out['fire_runs']} fire runs checked, "
           f"{out['flood_records']} flood records) in {store.root()}")
+    if out.get("skipped_fixtures"):
+        print(f"skipped {out['skipped_fixtures']} demo bundles (fixture-*, synthetic test data); add "
+              "--include-fixtures to record them (they are never counted on the Scorecard)")
     return 0
 
 
@@ -529,8 +533,10 @@ def build_parser() -> argparse.ArgumentParser:
     ls = lsub.add_parser("status", help="records by hazard and mode, bytes, the cap (warning at 80 %%)")
     ls.add_argument("--reindex", action="store_true", help="rebuild index.sqlite from the record files first")
     ls.set_defaults(func=_cmd_ledger_status)
-    lsub.add_parser("backfill", help="record ready runs, gauge forecasts and NWM series already on disk").set_defaults(
-        func=_cmd_ledger_backfill)
+    lb = lsub.add_parser("backfill", help="record ready runs, gauge forecasts and NWM series already on disk")
+    lb.add_argument("--include-fixtures", action="store_true",
+                    help="also record the demo bundles (fixture-*); they are never counted on the Scorecard")
+    lb.set_defaults(func=_cmd_ledger_backfill)
     lt = lsub.add_parser("thin", help="thin old fire-run maps now, then the oldest while over the cap")
     lt.add_argument("--max-mb", type=float, default=None, help="cap in MB (default: FIRE3D_LEDGER_MAX_MB, 1024)")
     lt.set_defaults(func=_cmd_ledger_thin)

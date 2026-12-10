@@ -163,14 +163,20 @@ def test_ledger_commands(tmp_data_dir, fixture_live_bundle, capsys, monkeypatch)
 
     shutil.copytree(fixture_live_bundle, tmp_data_dir / "incidents" / "fixture-live")
     assert store.root() == tmp_data_dir / "ledger"
+    # the demo bundles are skipped unless asked for (review R1): data/ledger/ cannot be rebuilt
     assert cli.main(["ledger", "backfill"]) == 0
+    out = capsys.readouterr().out
+    assert "recorded 0 new records" in out and "skipped 1 demo bundles" in out and "--include-fixtures" in out
+    assert store.index_rows() == []
+    assert cli.main(["ledger", "backfill", "--include-fixtures"]) == 0
     out = capsys.readouterr().out
     ready = [f for f in bundle.load_manifest(tmp_data_dir / "incidents" / "fixture-live")["forecasts"]
              if f.get("status") == "ready"]
-    assert ready and f"recorded {len(ready)} new records" in out
+    assert ready and f"recorded {len(ready)} new records" in out and "skipped" not in out
     rec = store.get(f"fire/fixture-live/{ready[0]['run_id']}")
     assert rec["mode"] == "live" and rec["providers"] == ["fixture"]
-    assert cli.main(["ledger", "backfill"]) == 0 and "recorded 0 new records" in capsys.readouterr().out
+    assert cli.main(["ledger", "backfill", "--include-fixtures"]) == 0
+    assert "recorded 0 new records" in capsys.readouterr().out
     (store.root() / store.INDEX_NAME).unlink()
     assert cli.main(["ledger", "status", "--reindex"]) == 0
     out = capsys.readouterr().out
@@ -192,7 +198,8 @@ def test_backfill_records_the_fixture_floods_gauge_forecasts(tmp_data_dir, flood
     from fire3d import bundle
 
     shutil.copytree(flood_fixture_bundle, tmp_data_dir / "floods" / "fixture-flood")
-    out = hooks.backfill()
+    assert hooks.backfill() == {"fire_runs": 0, "flood_records": 0, "new_records": 0, "skipped_fixtures": 1}
+    out = hooks.backfill(include_fixtures=True)
     recs, total, _ = store.list_records({"product": "gauge_forecast"}, limit=200)
     gauges = bundle.read_json(tmp_data_dir / "floods" / "fixture-flood" / "gauges.json")
     members = [g for g in gauges["gauges"] if g.get("member", True) and g.get("forecast")]
@@ -201,4 +208,4 @@ def test_backfill_records_the_fixture_floods_gauge_forecasts(tmp_data_dir, flood
     for r in recs:
         assert r["kind"] == "official" and r["providers"] == ["fixture"] and r["model_status"] is None
         assert not contract_problems(LedgerRecord, r)
-    assert hooks.backfill()["new_records"] == 0                                # deduplicated by issue time
+    assert hooks.backfill(include_fixtures=True)["new_records"] == 0           # deduplicated by issue time

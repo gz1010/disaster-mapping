@@ -56,6 +56,7 @@ PROVIDER_OPEN_METEO = registry.OPEN_METEO          # "open-meteo"
 PROVIDER_NWS = "nws"
 PROVIDER_NWM = "noaa-nwm"
 PROVIDER_FIXTURE = "fixture"                       # synthetic test data: no provider's terms apply
+SYNTHETIC_PREFIX = "fixture-"                      # the demo bundles of scripts/make_fixture.py (fixture-live, ...)
 AFTER_WRITE_EVERY_S = 3600.0                       # promotions sync and thinning, at most hourly per process
 
 _after_write_lock = threading.Lock()
@@ -166,6 +167,20 @@ def _write(rec: dict, payloads: dict[str, bytes]) -> bool:
 # ---------------------------------------------------------------------------------------------------------------
 # Fire runs
 # ---------------------------------------------------------------------------------------------------------------
+def is_synthetic(row: dict) -> bool:
+    """A record (or index row) of synthetic test data: provider ``fixture`` (fixture weather, a synthetic flood), or
+    made on a demo bundle (``fixture-*``) whatever weather it used. Recorded and kept like any record, but never
+    counted on the Scorecard as a real forecast (review R1)."""
+    return PROVIDER_FIXTURE in (row.get("providers") or []) or str(row.get("where_id") or "").startswith(
+        SYNTHETIC_PREFIX)
+
+
+def is_synthetic_bundle(bundle_id: str, manifest: dict | None = None) -> bool:
+    """A demo bundle (``fixture-*``) or a flood bundle marked ``synthetic``."""
+    summary = (manifest or {}).get("summary") or {}
+    return str(bundle_id).startswith(SYNTHETIC_PREFIX) or bool(summary.get("synthetic"))
+
+
 def anchor_is_a_model(source: str) -> bool:
     """False for the synthetic fixture weather and for ERA5-only weather, whose ``anchor`` is a convention."""
     s = str(source or "")
@@ -446,19 +461,25 @@ def record_weather_at_fire(incident_id: str, fetch: Any) -> int:
 # ---------------------------------------------------------------------------------------------------------------
 # Backfill (``ledger backfill``)
 # ---------------------------------------------------------------------------------------------------------------
-def backfill() -> dict:
+def backfill(include_fixtures: bool = False) -> dict:
     """Record what is already on disk and not in the ledger: every ready fire run of every incident bundle (mode from
     its bundle and start, as :func:`ensure_fire_run`), and the gauge forecasts and NWM series of every ready flood
-    bundle. Each record is guarded on its own. Returns ``{"fire_runs", "flood_records", "new_records"}``."""
+    bundle. Each record is guarded on its own. The demo bundles (``fixture-*``, synthetic floods) are skipped unless
+    ``include_fixtures`` (``ledger backfill --include-fixtures``): ``data/ledger/`` cannot be rebuilt, and synthetic
+    records are never counted on the Scorecard anyway (review R1). Returns ``{"fire_runs", "flood_records",
+    "new_records", "skipped_fixtures"}`` (the last: demo bundles skipped)."""
     from ..floods import store as fstore
 
-    out = {"fire_runs": 0, "flood_records": 0, "new_records": 0}
+    out = {"fire_runs": 0, "flood_records": 0, "new_records": 0, "skipped_fixtures": 0}
     if not store.enabled():
         return out
     before = len(store.index_rows())
     for m in bundle.list_bundles():
         iid = str(m.get("id") or "")
         if not iid:
+            continue
+        if not include_fixtures and is_synthetic_bundle(iid, m):
+            out["skipped_fixtures"] += 1
             continue
         try:
             bdir = bundle.bundle_dir(iid)
@@ -470,7 +491,11 @@ def backfill() -> dict:
                     out["fire_runs"] += 1
     for fm in fstore.list_flood_bundles():
         fid = str(fm.get("id") or "")
-        if fid:
-            out["flood_records"] += int(record_flood_bundle(fid) or 0)
+        if not fid:
+            continue
+        if not include_fixtures and is_synthetic_bundle(fid, fm):
+            out["skipped_fixtures"] += 1
+            continue
+        out["flood_records"] += int(record_flood_bundle(fid) or 0)
     out["new_records"] = len(store.index_rows()) - before
     return out

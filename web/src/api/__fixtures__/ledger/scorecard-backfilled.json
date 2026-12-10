@@ -129,12 +129,12 @@
       "label": "Fire spread model with GFS 31 weather",
       "issuer": "Disaster Mapping (pyretechnics 2026.8.10)",
       "model_status": "default",
-      "forecasts": 1,
-      "events": 1,
+      "forecasts": 0,
+      "events": 0,
       "scored": 0,
-      "first_ms": 1796928840000,
-      "last_ms": 1796928840000,
-      "state": "truth_not_in"
+      "first_ms": null,
+      "last_ms": null,
+      "state": "not_yet_tested"
     },
     {
       "hazard": "fire",
@@ -174,12 +174,12 @@
       "label": "NOAA National Water Model (river flow)",
       "issuer": "NOAA/NWS National Water Center",
       "model_status": null,
-      "forecasts": 6,
-      "events": 1,
+      "forecasts": 0,
+      "events": 0,
       "scored": 0,
-      "first_ms": 1793793600000,
-      "last_ms": 1793811600000,
-      "state": "too_few"
+      "first_ms": null,
+      "last_ms": null,
+      "state": "not_yet_tested"
     }
   ],
   "official": [
@@ -191,12 +191,12 @@
       "label": "NWS river forecasts",
       "issuer": "National Weather Service (River Forecast Centers)",
       "model_status": null,
-      "forecasts": 2,
-      "events": 2,
+      "forecasts": 0,
+      "events": 0,
       "scored": 0,
-      "first_ms": 1793808000000,
-      "last_ms": 1793808000000,
-      "state": "too_few"
+      "first_ms": null,
+      "last_ms": null,
+      "state": "not_yet_tested"
     }
   ],
   "historical_runs": 0,

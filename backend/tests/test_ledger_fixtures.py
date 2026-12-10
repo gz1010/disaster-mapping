@@ -22,6 +22,7 @@ from fire3d.weather import registry
 CONTRACT = {
     "scorecard-empty.json": Scorecard,
     "scorecard-backfilled.json": Scorecard,
+    "scorecard-states.json": Scorecard,
     "ledger-list.json": LedgerListResponse,
     "ledger-record-fire.json": LedgerRecord,
 }
@@ -39,7 +40,7 @@ def _shape(v: Any) -> Any:
     """The answer without what moves with the fixture bundles' making time: epoch-ms numbers and ids that hold one,
     sizes and checksums."""
     if isinstance(v, dict):
-        return {k: ("<size>" if k in ("bytes", "sha256") else _shape(x)) for k, x in v.items()}
+        return {k: ("<size>" if k in ("bytes", "sha256", "cap_bytes") else _shape(x)) for k, x in v.items()}
     if isinstance(v, list):
         return [_shape(x) for x in v]
     if isinstance(v, int) and not isinstance(v, bool) and v > 10**12:
@@ -63,21 +64,37 @@ def test_the_examples_are_current(fixture_live_bundle, flood_fixture_data) -> No
             for k, v in examples.examples(fixture_live_bundle.parent, flood_fixture_data / "floods").items()}
     assert sorted(made) == sorted(CONTRACT)
     assert _read("scorecard-empty.json") == made["scorecard-empty.json"], f"scorecard-empty.json is {HINT}"
-    for name in ("scorecard-backfilled.json", "ledger-list.json", "ledger-record-fire.json"):
+    for name in ("scorecard-backfilled.json", "scorecard-states.json", "ledger-list.json", "ledger-record-fire.json"):
         assert _shape(_read(name)) == _shape(made[name]), f"{name} is {HINT}"
 
 
 def test_the_examples_show_what_the_pages_need() -> None:
     empty = _read("scorecard-empty.json")
     assert empty["ledger"]["records"] == 0 and {r["state"] for r in empty["live"] + empty["official"]} == {"not_yet_tested"}
+    # the demo bundles' records are saved but never counted (review R1)
     full = _read("scorecard-backfilled.json")
-    states = {r["state"] for r in full["live"] + full["official"]}
-    assert {"not_yet_tested", "too_few", "truth_not_in"} <= states
-    assert any(r["model_status"] == "shadow" for r in full["live"])
-    assert [r["kind"] for r in full["official"]] == ["official"] and all(r["kind"] == "model" for r in full["live"])
+    assert {r["state"] for r in full["live"] + full["official"]} == {"not_yet_tested"}
+    assert full["historical_runs"] == 0
     assert full["ledger"]["records"] == len(_read("ledger-list.json")["records"]) > 1
-    assert [c["id"] for c in full["models"]][1:] == registry.ids()
-    assert all(c["history"] for c in full["models"][1:])
+    assert {tuple(r["providers"]) for r in _read("ledger-list.json")["records"]} == {("fixture",)}
+    # every state the Scorecard page draws
+    sc = _read("scorecard-states.json")
+    assert {r["state"] for r in sc["live"] + sc["official"]} == {"not_yet_tested", "too_few", "truth_not_in"}
+    assert [r["kind"] for r in sc["official"]] == ["official"] and all(r["kind"] == "model" for r in sc["live"])
+    gfs = [(r["model_status"], r["forecasts"]) for r in sc["live"]
+           if r["hazard"] == "fire" and r["model_id"] == "gfs025"]
+    assert gfs == [("default", 3), ("shadow", 1)]                                  # review R3
+    assert any(r["model_id"] == "ecmwf_aifs025" and r["model_status"] == "shadow" for r in sc["live"])
+    assert any(r["hazard"] == "fire" and r["model_id"] is None for r in sc["live"])
+    assert len([r for r in sc["live"] if r["hazard"] == "weather"]) == 3
+    assert [r["forecasts"] for r in sc["live"] if r["product"] == "nwm_series"] == [1]  # analysis not counted (R2)
+    assert sc["historical_runs"] == 2 and sc["ledger"]["warn"] is True and sc["enabled"] is True
+    for block in (sc["live"], sc["official"]):
+        assert len({r["label"] for r in block}) == len(block)                   # rows are keyed by label
+    assert 0.8 <= sc["ledger"]["bytes"] / sc["ledger"]["cap_bytes"] < 0.9
+    for doc in (full, sc):
+        assert [c["id"] for c in doc["models"]][1:] == registry.ids()
+        assert all(c["history"] for c in doc["models"][1:])
     rec = _read("ledger-record-fire.json")
     assert rec["id"] == examples.FIRE_RECORD_ID and rec["mode"] == "live" and rec["status"] == "recorded"
     assert rec["id"] in [r["id"] for r in _read("ledger-list.json")["records"]]
