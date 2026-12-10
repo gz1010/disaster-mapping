@@ -38,7 +38,8 @@ export function ModelCompareChart({
   const hatchId = `mdl-hatch-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
   const looks = useMemo(() => seriesLooks(series), [series])
   const w = Math.max(width, 120)
-  const h = height
+  // phones and narrow panels: 180 px (PLAN-7 §5.6)
+  const h = width > 0 && width < 560 ? Math.min(height, 180) : height
   const t0 = t[0] ?? 0
   const t1 = t[t.length - 1] ?? t0 + 1
   const x = useMemo(() => scaleLinear().domain([t0, t1]).range([M.l, w - M.r]), [t0, t1, w])

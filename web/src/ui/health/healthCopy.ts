@@ -103,17 +103,25 @@ export const FLOOD_SOURCE_NAMES = {
   naip: 'Aerial photos (NAIP)',
 } as const
 
-/** "7 fires listed · 412 detections in 24 h" (counts the app knows; an unknown count is left out, never 0). */
+/** 3517 -> "3,517" (US grouping, as elsewhere in the app). */
+const count = (n: number): string => n.toLocaleString('en-US')
+
+/** "7 fires listed · 3,517 heat detections in 24 hours" (counts the app knows; an unknown count is left out, never 0). */
 export function fireLoopDetail(fires: number | null, detections: number | null): string | null {
-  const parts = [fires != null ? `${fires} ${fires === 1 ? 'fire' : 'fires'} listed` : null, detections != null ? `${detections} heat detections in 24 h` : null].filter(Boolean)
+  const parts = [fires != null ? `${count(fires)} ${fires === 1 ? 'fire' : 'fires'} listed` : null, detections != null ? `${count(detections)} heat detections in 24 hours` : null].filter(Boolean)
   return parts.length ? parts.join(' · ') : null
 }
 
 /** "3 floods listed · 4 gauges in flood". */
 export function floodLoopDetail(floods: number | null, gauges: number | null): string | null {
-  const parts = [floods != null ? `${floods} ${floods === 1 ? 'flood' : 'floods'} listed` : null, gauges != null ? `${gauges} ${gauges === 1 ? 'gauge' : 'gauges'} in flood` : null].filter(Boolean)
+  const parts = [floods != null ? `${count(floods)} ${floods === 1 ? 'flood' : 'floods'} listed` : null, gauges != null ? `${count(gauges)} ${gauges === 1 ? 'gauge' : 'gauges'} in flood` : null].filter(Boolean)
   return parts.length ? parts.join(' · ') : null
 }
+
+/** Forensic: the official answers (evacuation zones, NWS alerts) are fetched only in the map workspace. */
+export const OFFICIAL_MAP_ONLY = 'Checked in the map workspace (Public or Command), not in Forensic'
+/** "Newest data" that lies ahead of now (the last hour of a weather forecast): no age, this word instead. */
+export const FORECAST_HOUR = 'a forecast hour'
 
 /** The perimeter or detection row of a bundle that has none: the build checked, and found none. */
 export const NONE_IN_BUNDLE = 'None in this bundle'

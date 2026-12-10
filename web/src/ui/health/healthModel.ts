@@ -21,10 +21,12 @@ import type { GlossaryView } from '../glossary/glossaryTerms'
 import { buildDataStatus, fmtAge, fmtStatusTimeAt, type DataStatusInput, type StatusRow } from '../shell/dataStatus'
 import {
   FLOOD_SOURCE_NAMES,
+  FORECAST_HOUR,
   fireLoopDetail,
   floodLoopDetail,
   KIND_WORDS,
   NONE_IN_BUNDLE,
+  OFFICIAL_MAP_ONLY,
   oldText,
   SOURCE_NAMES,
   STATE_WORDS,
@@ -92,7 +94,11 @@ export interface OfficialHealthInput {
 }
 
 /** The open fire: what ui/shell/dataStatus.ts buildDataStatus reads, with the official sources above. */
-export type FireHealthInput = Omit<DataStatusInput, 'official'> & { official?: OfficialHealthInput | null }
+export type FireHealthInput = Omit<DataStatusInput, 'official'> & {
+  official?: OfficialHealthInput | null
+  /** The official answers are not fetched in this workspace (Forensic: ExtrasSync runs only in the map). */
+  officialIdle?: boolean
+}
 
 /** The open flood. */
 export interface FloodHealthInput {
@@ -249,12 +255,13 @@ export function fireRows(f: FireHealthInput, i: Pick<HealthInput, 'live' | 'nowM
       const ev = o?.evacuation
       const multi = (ev?.sources ?? []).filter((s) => s.answered).length > 1
       const state = ev ? evacuationHealth(ev.state) : 'not-checked'
+      const idle = f.officialIdle && (ev == null || ev.state === 'loading')
       out.push({
         id: 'fire-evacuation',
         group: 'fire',
         source: SOURCE_NAMES.evacuation,
         // several sources (a border fire): each with its own time, in the detail, never one time for both
-        detail: [r.detail, multi ? r.value : null].filter(Boolean).join(' · ') || null,
+        detail: idle ? OFFICIAL_MAP_ONLY : [r.detail, multi ? r.value : null].filter(Boolean).join(' · ') || null,
         kind: 'official',
         checkedMs: ev?.checkedMs ?? null,
         newestMs: r.tMs,
@@ -271,11 +278,13 @@ export function fireRows(f: FireHealthInput, i: Pick<HealthInput, 'live' | 'nowM
     if (r.key === 'fire-weather') {
       const fw = o?.fireWeather
       const state = fw ? fireWeatherHealth(fw.state, fw.reasonCode) : 'not-checked'
+      const idle = f.officialIdle && (fw == null || fw.state === 'loading')
       out.push({
         id: 'fire-nws-fire-weather',
         group: 'fire',
         source: SOURCE_NAMES.fireWeather,
-        detail: r.detail,
+        // "Not used here" says why (demo data, no fire picked), never "did not answer"
+        detail: idle ? OFFICIAL_MAP_ONLY : state === 'not-used' && fw?.reason ? fw.reason : r.detail,
         kind: 'official',
         checkedMs: fw?.checkedMs ?? null,
         newestMs: newestAlertMs(fw?.alerts),
@@ -504,7 +513,8 @@ export function healthCells(r: HealthRow, nowMs: number, tf: TimeFmt): HealthCel
   const at = (ms: number) => fmtStatusTimeAt(ms, nowMs, tf)
   const none: HealthCell = { text: UNKNOWN, sub: null }
   const checked = known(r.checkedMs) ? { text: at(r.checkedMs), sub: r.live ? fmtRelative(r.checkedMs, nowMs) : null } : none
-  const newest = known(r.newestMs) ? { text: at(r.newestMs), sub: r.live ? oldText(fmtAge(nowMs - r.newestMs)) : null } : none
+  // a newest time ahead of now (the last hour of a weather forecast) has no age
+  const newest = known(r.newestMs) ? { text: at(r.newestMs), sub: r.newestMs > nowMs ? FORECAST_HOUR : r.live ? oldText(fmtAge(nowMs - r.newestMs)) : null } : none
   const next = known(r.nextMs) ? { text: at(r.nextMs), sub: r.nextMs > nowMs ? fmtRelative(r.nextMs, nowMs) : 'due now' } : r.nextText ? { text: r.nextText, sub: null } : none
   const note = r.state === 'unreachable' ? unreachableLine(r.source, known(r.failedAtMs) ? at(r.failedAtMs) : null, known(r.shownFromMs) ? at(r.shownFromMs) : null) : null
   return { checked, newest, next, kindWord: KIND_WORDS[r.kind], stateWord: STATE_WORDS[r.state], warn: WARN_STATES.includes(r.state), note }

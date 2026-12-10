@@ -102,7 +102,7 @@ describe('the two loops (always shown)', () => {
   it('a running fire loop: Updated, last and next check, the counts it knows', () => {
     const [fire, flood] = loopRows(input())
     expect(fire).toMatchObject({ id: 'loop-fire', source: 'Fire lists and satellite detections', kind: 'measured', state: 'updated', checkedMs: LIVE.last_refresh_ms, newestMs: null, nextMs: LIVE.next_refresh_ms })
-    expect(fire.detail).toBe('7 fires listed · 412 heat detections in 24 h')
+    expect(fire.detail).toBe('7 fires listed · 412 heat detections in 24 hours')
     expect(fire.link?.href).toMatch(/^https:\/\//)
     // the flood loop, from the example answer
     expect(flood).toMatchObject({ id: 'loop-flood', source: 'River gauges and NWS flood products', kind: 'official', state: 'updated', checkedMs: 1793814900000, nextMs: 1793815800000 })
@@ -112,7 +112,7 @@ describe('the two loops (always shown)', () => {
   it('"Could not be reached" when the lists could not be read (a null count is unknown, never 0)', () => {
     const [fire, flood] = loopRows(input({ live: ok({ ...LIVE, active_incidents: null }), flood: ok({ ...FLOOD_STATUS, active_floods: null, gauges_in_flood: null }) }))
     expect(fire.state).toBe('unreachable')
-    expect(fire.detail).toBe('412 heat detections in 24 h')
+    expect(fire.detail).toBe('412 heat detections in 24 hours')
     expect(flood.state).toBe('unreachable')
     expect(flood.detail).toBeNull()
     // the failed check is the loop's last cycle; nothing more is known about what is still shown

@@ -765,3 +765,36 @@
 .mdl-ol + .mdl-note {
   margin-top: 10px;
 }
+
+/* ------------------------------------------------------------------------------------- phones and reduced motion */
+/* phones (the app's narrow query, below 640 px): bigger touch targets; the variable switch takes the full width; the
+   table scrolls inside its own box; the outlook is the list of days (container query above) */
+@media (max-width: 639.98px) {
+  .mdl-section.is-command {
+    padding: 4px 12px 10px;
+  }
+  .mdl-disclosure {
+    min-height: 48px;
+  }
+  .mdl-vars {
+    flex-basis: 100%;
+  }
+  .mdl-vars .seg-btn {
+    min-height: 36px;
+  }
+  .mdl-link-btn {
+    min-height: 36px;
+  }
+  .mdl-switch-row {
+    min-height: 44px;
+  }
+  .mdl-table-wrap {
+    max-height: 50vh;
+  }
+}
+/* nothing here plays by itself; a loading spinner stands still */
+@media (prefers-reduced-motion: reduce) {
+  .mdl-section .spinner {
+    animation: none;
+  }
+}

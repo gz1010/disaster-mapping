@@ -66,8 +66,10 @@ describe('the slot stubs render nothing (no gap) until their roles fill them', (
     expect(html(createElement(SharedViewBanner, { where: 'map' }))).toBe('')
     expect(html(createElement(SharedViewBanner, { where: 'forensic' }))).toBe('')
     expect(html(createElement(ExactViewSync))).toBe('')
-    ssrState(useAppMenu, { panel: 'data-health' })
     expect(html(createElement(DataHealthPanel))).toBe('')
+    // filled by web-data-health: the panel renders once the menu opens it (ui/health/DataHealthPanel.test.ts)
+    ssrState(useAppMenu, { panel: 'data-health' })
+    expect(html(createElement(DataHealthPanel))).toMatch(/^<div class="popover dh-panel[^"]*" role="dialog"/)
   })
 })
 
