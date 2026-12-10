@@ -373,3 +373,79 @@ def test_weather_json_fallback_names_an_rrfs_anchor(tmp_data_dir, monkeypatch) -
         assert fm.weather.anchor == anchor, source
         said = [w for w in fm.warnings if any(s in w for s in wcopy.ANCHOR_WARNINGS)]
         assert said == ([f"weather: {sentence}"] if sentence else []), (source, ff)
+
+
+# --- brief 7 count layers (PLAN-7 3.4, M4) ------------------------------------------------------------------------
+def test_burned_counts_count_members_by_each_lead() -> None:
+    start_h = 10.0
+    arr = np.full((5, 2, 3), NEVER, dtype=np.float32)
+    arr[:, 0, 0] = [5.0, 10.0, 34.0, 34.0005, 58.0]       # at or before the start, the 24 h lead (within tolerance)
+    arr[:, 0, 1] = [34.2, 40.0, 57.9, 58.0, NEVER]         # just after 24 h; 48 h exactly
+    arr[:, 1, 2] = [NEVER] * 4 + [11.0]
+    c = ensemble.burned_counts(arr, start_h, 72)
+    assert sorted(c) == ["burned_count_24h", "burned_count_48h"]
+    assert all(a.dtype == np.uint8 and a.shape == (2, 3) for a in c.values())
+    assert c["burned_count_24h"].tolist() == [[4, 0, 0], [0, 0, 1]]
+    assert c["burned_count_48h"].tolist() == [[5, 4, 0], [0, 0, 1]]
+    # only for a lead shorter than the horizon
+    assert sorted(ensemble.burned_counts(arr, start_h, 48)) == ["burned_count_24h"]
+    assert ensemble.burned_counts(arr, start_h, 24) == {} and ensemble.burned_counts(arr, start_h, 12) == {}
+    with pytest.raises(ensemble.ForecastError):
+        ensemble.burned_counts(np.full((256, 1, 1), NEVER, dtype=np.float32), start_h, 72)
+
+
+def test_run_forecast_writes_count_layers_equal_to_the_members(tmp_data_dir, monkeypatch) -> None:
+    bdir = make_bundle(tmp_data_dir / "incidents", iid="count-test")
+    monkeypatch.setattr(weather_bundle, "member_weathers", _fake_members(n=6, windy=(0, 3)))
+    seen: list = []
+    real = ensemble.aggregate
+
+    def spy(results, start_h, horizon_h, res_m):
+        seen.append((np.stack([r["arrival_h"] for r in results]), start_h))
+        return real(results, start_h, horizon_h, res_m)
+
+    monkeypatch.setattr(ensemble, "aggregate", spy)
+    fm = ensemble.run_forecast(bdir, start_ms=ORIGIN + 8 * H, horizon_h=26, ensemble="auto", workers=1)
+    assert fm.status == "ready" and fm.layers.burned_count_48h is None          # 48 h is beyond the horizon
+    info = fm.layers.burned_count_24h
+    assert info is not None and info.dtype == "uint8" and info.units == "members"
+    assert info.file == f"forecasts/{fm.run_id}/burned_count_24h.bin"
+    got = bundle.read_array(bdir, info.model_dump())
+    (arr, start_h), = seen
+    expect = ((arr < NEVER * 0.999) & (arr <= start_h + 24 + ensemble.TIME_TOL_H)).sum(axis=0)
+    assert got.dtype == np.uint8 and np.array_equal(got, expect) and got.max() == 6 and info.max == 6.0
+    prob = bundle.read_array(bdir, fm.layers.burn_probability.model_dump())
+    assert np.all(got <= np.rint(prob * 6))                                     # never more than by the horizon
+    assert contract_problems(ForecastManifest, (bdir / "forecasts" / fm.run_id / "forecast.json").read_bytes()) == []
+
+
+def test_short_and_older_runs_have_no_count_layers(tmp_data_dir, monkeypatch, fixture_bundle) -> None:
+    bdir = make_bundle(tmp_data_dir / "incidents", iid="short-test", m=32, ignition_rc=(16, 10))
+    monkeypatch.setattr(weather_bundle, "member_weathers", _fake_members(n=2))
+    fm = ensemble.run_forecast(bdir, start_ms=ORIGIN + 8 * H, horizon_h=4, ensemble="auto", workers=1)
+    assert fm.layers.burned_count_24h is None and fm.layers.burned_count_48h is None
+    assert sorted((bdir / "forecasts" / fm.run_id).glob("burned_count_*")) == []
+    # a run made before brief 7 (fixture-demo's hindcast) still loads, without the fields
+    doc = (fixture_bundle / "forecasts" / "fx-001" / "forecast.json").read_bytes()
+    assert b"burned_count" not in doc and contract_problems(ForecastManifest, doc) == []
+    old = ForecastManifest.model_validate_json(doc)
+    assert old.layers.burned_count_24h is None and old.layers.burned_count_48h is None
+
+
+def test_fixture_live_has_count_layers_matching_its_quantiles(fixture_live_bundle) -> None:
+    fm = ForecastManifest.model_validate_json((fixture_live_bundle / "forecasts" / "fx-001" / "forecast.json").read_bytes())
+    if fm.layers.burned_count_24h is None:
+        pytest.fail("fixture-live has no count layers: run `uv run python scripts/make_fixture.py`")
+    n = fm.weather.members
+    start_h = (fm.start_ms - fm.time_origin_ms) / H
+    for lead in (24, 48):
+        cnt = bundle.read_array(fixture_live_bundle, getattr(fm.layers, f"burned_count_{lead}h").model_dump())
+        assert cnt.dtype == np.uint8 and int(cnt.max()) <= n
+        # P(burned by t) >= K % exactly when arrival_pK <= t: the K-th order statistic is the count's threshold
+        for k in (10, 50, 90):
+            q = bundle.read_array(fixture_live_bundle, getattr(fm.layers, f"arrival_p{k}").model_dump())
+            rank = int(np.ceil(k / 100 * n))
+            assert np.array_equal(cnt >= rank, ensemble.burned_mask(q, start_h + lead)), (lead, k)
+    c24 = bundle.read_array(fixture_live_bundle, fm.layers.burned_count_24h.model_dump())
+    c48 = bundle.read_array(fixture_live_bundle, fm.layers.burned_count_48h.model_dump())
+    assert np.all(c24 <= c48) and (c48 > c24).any()

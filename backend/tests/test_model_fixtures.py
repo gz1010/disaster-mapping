@@ -51,12 +51,30 @@ def test_weather_models_example_is_current() -> None:
     assert [m["id"] for m in doc["models"]] == registry.ids()
 
 
+def _shape(doc: dict) -> dict:
+    """What an answer must keep when fixture-live is made again at another time (its dates are relative to the
+    moment ``make_fixture.py`` ran, so the values move with it): keys, states, reasons, model rows, lengths."""
+    out = {"keys": sorted(doc), "state": doc.get("state"), "reason": doc.get("reason"), "source": doc.get("source"),
+           "time_zone": doc.get("time_zone"), "thresholds": doc.get("thresholds"), "t_ms": len(doc.get("t_ms") or []),
+           "days": len(doc.get("days") or [])}
+    out["models"] = [{k: v for k, v in m.items() if k != "fetched_ms" and (not isinstance(v, (dict, list)) or k == "models")}
+                     for m in doc.get("models") or []]
+    if doc.get("days"):
+        out["day_keys"] = sorted(doc["days"][0])
+        out["day_models"] = [[r.get("model_id") for r in d.get("models", [])] for d in doc["days"]]
+    return out
+
+
 def test_the_fixture_examples_are_current(fixture_live_bundle, fixture_bundle) -> None:
-    made = examples.examples(fixture_live_bundle.parent)
+    made = {k: orjson.loads(examples.encode(v)) for k, v in examples.examples(fixture_live_bundle.parent).items()}
     assert sorted(made) == sorted(CONTRACT)
+    hint = "out of date: run `uv run python -m fire3d.weather.examples`"
+    same_fixture = _read("model-compare-fixture-live.json")["t_ms"][0] == made["model-compare-fixture-live.json"]["t_ms"][0]
     for name, doc in made.items():
-        assert _read(name) == orjson.loads(examples.encode(doc)), (
-            f"{name} is out of date: run `uv run python -m fire3d.weather.examples`")
+        if same_fixture or name in ("weather-models.json", "model-compare-live-only.json"):
+            assert _read(name) == doc, f"{name} is {hint}"
+        else:      # fixture-live was made again at another time: the shape must still match
+            assert _shape(_read(name)) == _shape(doc), f"{name} is {hint}"
 
 
 def test_the_examples_show_each_state() -> None:

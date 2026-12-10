@@ -65,6 +65,7 @@ from fire3d.contracts import (  # noqa: E402
 )
 from fire3d.grid import Grid, fire_grid_size, manifest_grid, slope_aspect, transformer, utm_epsg_for, weather_axes  # noqa: E402
 from fire3d.timeutil import DAY_MS, HOUR_MS, floor_hour_ms, now_ms, time_origin_for  # noqa: E402
+from fire3d.spread.ensemble import COUNT_LAYER_SPECS, burned_counts  # noqa: E402
 
 LA = ZoneInfo("America/Los_Angeles")      # the zone of the scenario being built (set by build_fixture; demo/live: Pacific)
 NEVER = config.NEVER
@@ -1033,7 +1034,9 @@ def make_events(sc: Scenario, fire: Grid, fu: Fuels, truth: TruthFire, arrival_h
 # =================================================================================================================
 def make_forecast(sc: Scenario, fire: Grid, fu: Fuels, graph: SpreadGraph, truth: TruthFire, observed_h: np.ndarray, origin: int,
                   start_ms: int, horizon_h: int, ensemble: str, members: int, weather_aux: dict, rng: np.random.Generator,
-                  data_end_ms: int | None) -> tuple[dict, dict[str, np.ndarray]]:
+                  data_end_ms: int | None, counts: bool = False) -> tuple[dict, dict[str, np.ndarray]]:
+    """The synthetic ``fx-001``. ``counts`` (brief 7, fixture-live only): also the ``burned_count_24h`` /
+    ``burned_count_48h`` layers, computed as ``run_forecast`` does (``spread.ensemble.burned_counts``)."""
     t0 = time.time()
     m = fire.width
     start_h = (start_ms - origin) / HOUR_MS
@@ -1116,7 +1119,10 @@ def make_forecast(sc: Scenario, fire: Grid, fu: Fuels, graph: SpreadGraph, truth
                           "forecast_acres_p50": round(float(fc.sum() * res2), 1)})
         fx["skill"] = skill
     fx["runtime_s"] = round(time.time() - t0, 2)
-    return fx, {"arrival_p10": p10, "arrival_p50": p50, "arrival_p90": p90, "burn_probability": prob, "flame_length_p50": fl50}
+    layers = {"arrival_p10": p10, "arrival_p50": p50, "arrival_p90": p90, "burn_probability": prob, "flame_length_p50": fl50}
+    if counts:
+        layers.update(burned_counts(arrivals, start_h, horizon_h))
+    return fx, layers
 
 
 # =================================================================================================================
@@ -1374,7 +1380,8 @@ def build_fixture(sc: Scenario, data_dir: Path, members: int, quicklook: Path | 
         ensemble, data_end = "perturbed", end_
     else:
         f_start, ensemble, data_end = now_, "gfs025", None
-    fx, fx_layers = make_forecast(sc, fire, fu, graph, truth, observed, origin, f_start, 72, ensemble, members, waux, rng, data_end)
+    fx, fx_layers = make_forecast(sc, fire, fu, graph, truth, observed, origin, f_start, 72, ensemble, members, waux, rng, data_end,
+                                  counts=sc.mode == "live")
     fdir = f"forecasts/{fx['run_id']}"
     desc = {
         "arrival_p10": "Arrival time, 10th percentile across members (hours since time_origin_ms; NEVER = 1e6)",
@@ -1384,6 +1391,8 @@ def build_fixture(sc: Scenario, data_dir: Path, members: int, quicklook: Path | 
         "flame_length_p50": "Median flame length over members that burned the pixel",
     }
     units = {"arrival_p10": "h", "arrival_p50": "h", "arrival_p90": "h", "burn_probability": "fraction", "flame_length_p50": "m"}
+    for name, (u, d) in COUNT_LAYER_SPECS.items():          # brief 7 count layers (fixture-live only)
+        units[name], desc[name] = u, d
     for name, arr in fx_layers.items():
         fx["layers"][name] = bundle.write_layer(tmp, name, arr, "fire", units[name], desc[name], rel_dir=fdir, register=False)
     fx["issued_ms"] = int(built if sc.mode == "historical" else now_ + 4 * 60000)

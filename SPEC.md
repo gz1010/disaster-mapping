@@ -527,7 +527,9 @@ interface ForecastDriver {            // one weather model behind a run, from th
 // ForecastManifest.weather gains drivers?: ForecastDriver[] (the ensemble model; absent for perturbed / none and in
 //   runs made before brief 7), anchor?: string | null and anchor_label?: string | null ("NOAA HRRR (3 km)").
 // ForecastSummary (manifest.forecasts) gains anchor?: string | null, written when the run is ready.
-// ForecastLayers gains burned_count_24h? / burned_count_48h? (uint8: members burned by start + 24 / 48 h).
+// ForecastLayers gains burned_count_24h? / burned_count_48h? (uint8, units "members": per pixel the members whose
+//   arrival is at or before start + 24 / 48 h; written only when the horizon is longer than 24 / 48 h, so a 24 h run
+//   has neither; spread/ensemble.burned_counts; fixture-live's fx-001 has both, fixture-demo's older-style run none).
 ```
 
 **The anchor** (§8.4) is the 3 km model a run's first hours lean on. It is `hrrr` while HRRR answers; `rrfs_conus`

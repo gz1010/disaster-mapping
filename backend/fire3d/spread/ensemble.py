@@ -111,6 +111,24 @@ def burn_probability(stack: np.ndarray, end_h: float) -> np.ndarray:
     return burned_mask(stack, end_h).mean(axis=0).astype(np.float32)
 
 
+COUNT_LEADS_H: tuple[int, ...] = (24, 48)     # brief 7 count layers: burned_count_24h, burned_count_48h
+
+
+def count_layer_name(lead_h: int) -> str:
+    return f"burned_count_{int(lead_h)}h"
+
+
+def burned_counts(stack: np.ndarray, start_h: float, horizon_h: float) -> dict[str, np.ndarray]:
+    """``burned_count_24h`` / ``burned_count_48h`` (brief 7, PLAN-7 3.4): per pixel, the number of members whose
+    arrival is at or before ``start + 24 h`` / ``start + 48 h`` (uint8), only for a lead shorter than the horizon
+    (at the horizon itself the count is ``burn_probability`` x members)."""
+    a = np.asarray(stack)
+    if a.shape[0] > 255:
+        raise ForecastError(f"{a.shape[0]} members do not fit a uint8 count layer")
+    return {count_layer_name(lead): burned_mask(a, start_h + lead).sum(axis=0).astype(np.uint8)
+            for lead in COUNT_LEADS_H if horizon_h > lead}
+
+
 def flame_length_p50(arrival_stack: np.ndarray, flame_stack: np.ndarray) -> np.ndarray:
     """Median flame length over the members that burned each pixel (0 where none did)."""
     burned = np.asarray(arrival_stack) < NEVER * 0.999
@@ -1016,6 +1034,7 @@ def aggregate(results: list[dict], start_h: float, horizon_h: int, res_m: float)
         "burn_probability": burn_probability(arr, end_h),
         "flame_length_p50": flame_length_p50(arr, np.stack([r["flame_m"] for r in results])),
     }
+    out.update(burned_counts(arr, start_h, horizon_h))
     areas = np.stack([area_acres_series(a, start_h, horizon_h, res_m) for a in arr])
     ros = np.stack([np.asarray(r["ros_ch_h"], dtype=np.float64) for r in results])
     out["area_p10"] = series_quantile(areas, 10)
@@ -1035,6 +1054,11 @@ LAYER_SPECS = {
     "arrival_p90": ("h", "Arrival time, 90th percentile across members (hours since time_origin_ms; NEVER = 1e6)"),
     "burn_probability": ("fraction", "Fraction of members burned by start + horizon"),
     "flame_length_p50": ("m", "Median flame length over members that burned the pixel"),
+}
+# Optional layers (brief 7): written only when ``aggregate`` made them (the horizon is longer than the lead)
+COUNT_LAYER_SPECS = {
+    count_layer_name(lead): ("members", f"Number of members burned by start + {lead} h (uint8 count)")
+    for lead in COUNT_LEADS_H
 }
 
 
@@ -1209,6 +1233,10 @@ def run_forecast(
             name: fbundle.write_layer(bdir, name, agg[name], "fire", units, desc, rel_dir=rel_dir, register=False)
             for name, (units, desc) in LAYER_SPECS.items()
         }
+        for name, (units, desc) in COUNT_LAYER_SPECS.items():
+            if name in agg:
+                layers[name] = fbundle.write_layer(bdir, name, agg[name], "fire", units, desc, rel_dir=rel_dir,
+                                                   register=False)
         sim_res = max(r["sim_res_m"] for r in results)
         runtimes = np.array([r["runtime_s"] for r in results])
         crown = np.sum([r["fire_type_counts"] for r in results], axis=0)

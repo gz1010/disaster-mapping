@@ -54,3 +54,17 @@ fire-weather outlook routes, and (cut line) the count layers. Ports for this run
   not, missing values never count), same-hour rule, order statistics, ten local days, DST days (25 h on Nov 1, 2026;
   23 h on Mar 8, 2026) with the last local hour kept on its own day, zero days when nothing was fetched, empty rows
   for a model without data or beyond its reach, live-only, contract checks.
+
+## M4: count layers (cut line, done)
+
+- `spread/ensemble.burned_counts`: `burned_count_24h` / `burned_count_48h`, uint8, units "members", the members whose
+  arrival is at or before start + 24 / 48 h (the same 1e-3 h tolerance as `burn_probability`), only when the horizon
+  is longer than the lead. `aggregate` makes them, `run_forecast` writes them as optional `ForecastLayers` fields.
+- `scripts/make_fixture.py` adds them to fixture-live's `fx-001` (computed with the same function); fixture-live was
+  made again (its dates are relative to the moment the script runs), and the example answers with it.
+- Tests (test_spread_ensemble.py): counts by each lead and the horizon rule; a 26 h run's layer equals the members'
+  own arrivals (a spy on `aggregate`); short runs and fixture-demo's older-style run have none and still load;
+  fixture-live's counts agree with its arrival quantiles (count ≥ rank K exactly where `arrival_pK` ≤ start + lead).
+- `test_model_fixtures.py` compares the fixture-live examples value for value only when they were made from the
+  same fixture-live; after fixture-live is made again at another time it compares their shape (keys, states,
+  reasons, model rows, lengths), so the gate does not break on another computer.
