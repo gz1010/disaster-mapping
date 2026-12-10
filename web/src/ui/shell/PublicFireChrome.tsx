@@ -39,6 +39,7 @@ import { goToOverview } from './fireActions'
 import { NOT_ALL_CLEAR } from './fixedCopyText'
 import { FixedCopy } from './FixedCopy'
 import { NARROW_QUERY, useMediaQuery } from './hooks'
+import { AppMenu } from '../menu/AppMenu'
 import { LayersPanel } from './LayersPanel'
 import { TopBar, ViewPill } from './TopBar'
 import { LayersPill, ShowPanelsPill } from './topBarItems'
@@ -121,6 +122,7 @@ export function PublicFireChrome({ credits }: { credits: ReactNode }) {
             <CommandSearch variant="pill" />
             <LayersPill />
             <FireMenu />
+            <AppMenu />
           </>
         }
       />

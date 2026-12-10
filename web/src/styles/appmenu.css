@@ -1,0 +1,101 @@
+/* The "More" menu (brief 7, PLAN-7 §5.3 and §5.6; ui/menu/AppMenu.tsx). The button is a top-bar IconPill
+   (styles/topbar.css .tb-icon); on phones it is at least 40 x 40 px (44 px where the view grows every bar button).
+   The popover is 320 px wide, at most 100vw - 32 px.
+   Items (the slot files ui/menu/*Item.tsx) share these classes:
+     <button class="app-menu-item">
+       <svg class="app-menu-item-icon" />
+       <span class="app-menu-item-text">
+         <span class="app-menu-item-label">Copy link to this view</span>
+         <span class="app-menu-item-sub">Opens this event, place, time and layers</span>
+       </span>
+     </button>
+   An item that renders nothing leaves no gap; with no item at all, the menu's empty line shows. */
+
+.app-menu-pop {
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  padding: 0;
+}
+
+.app-menu {
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+}
+
+.app-menu-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.app-menu-items:empty {
+  display: none;
+}
+
+.app-menu-empty {
+  margin: 0;
+  padding: 10px;
+  color: var(--text-3);
+  font: 400 13px / 1.4 var(--font-ui);
+}
+
+.app-menu-items:not(:empty) + .app-menu-empty {
+  display: none;
+}
+
+.app-menu-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.app-menu-item:hover {
+  background: var(--surface-3);
+}
+
+.app-menu-item:focus-visible {
+  outline: 2px solid var(--m-accent, var(--gold));
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+.app-menu-item-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-2);
+}
+
+.app-menu-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.app-menu-item-label {
+  font: 500 13px / 1.3 var(--font-ui);
+}
+
+.app-menu-item-sub {
+  color: var(--text-3);
+  font: 400 12px / 1.35 var(--font-ui);
+}
+
+@media (max-width: 760px) {
+  .tb-icon.app-menu-btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}

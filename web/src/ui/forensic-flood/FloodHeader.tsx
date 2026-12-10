@@ -12,6 +12,7 @@ import { Logo } from '../Logo'
 import { floodDateLine, floodPlace } from '../public/floodView'
 import { floodDisplayName } from '../public/floodOverviewText'
 import { switchWorkspace } from '../shell/handoff'
+import { AppMenu } from '../menu/AppMenu'
 import { BackButton, IconPill, LiveDot, TopBar, TopBarBrand, ViewPill } from '../shell/TopBar'
 import { DEMO_TAG } from '../shell/floodCopy'
 import { toast } from '../toast'
@@ -86,6 +87,7 @@ export function FloodHeader() {
       right={
         <nav className="hdr-actions" aria-label="Tools">
           <IconPill icon={<Share2 size={15} />} label="Share" tip="Copy a link to this flood in 3D" className="fx-tool" onClick={() => void copyLink()} />
+          <AppMenu className="fx-tool" />
           <IconPill icon={<Minimize2 size={15} />} label="Hide panels (H)" className="fx-tool fx-hide" onClick={() => useStore.getState().setPanelsCollapsed(true)} />
         </nav>
       }

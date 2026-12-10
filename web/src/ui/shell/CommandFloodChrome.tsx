@@ -45,6 +45,7 @@ import { DEMO_TAG, FLOOD_COMMAND, FLOOD_OVERVIEW } from './floodCopy'
 import { FixedCopy } from './FixedCopy'
 import { FloodLayersPanel } from './FloodLayersPanel'
 import { NARROW_QUERY, useDrawerFocus, useMediaQuery, useOverflowing } from './hooks'
+import { AppMenu } from '../menu/AppMenu'
 import { BackButton, LiveDot, TopBar, TopBarPlace, ViewPill } from './TopBar'
 import { CompactMenu, LayersPill, PanelPill, ShowPanelsPill } from './topBarItems'
 import '../../styles/view-command.css'
@@ -298,6 +299,7 @@ export function CommandFloodChrome({ credits }: { credits: ReactNode }) {
             <CommandSearch />
             <LayersPill />
             <CompactMenu />
+            <AppMenu />
           </>
         }
       />

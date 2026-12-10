@@ -31,6 +31,7 @@ import { FireCard } from './FireCard'
 import { FixedCopy } from './FixedCopy'
 import { NARROW_QUERY, useMediaQuery, useOverflowing } from './hooks'
 import { LayersPanel } from './LayersPanel'
+import { AppMenu } from '../menu/AppMenu'
 import { LiveDot, TopBar, TopBarPlace, ViewPill } from './TopBar'
 import { AllFiresBack, AnalysisPill, CompactMenu, DemoBadge, LayersPill, ShowPanelsPill, UpdatesToggle } from './topBarItems'
 import { UpdatesPanel } from './UpdatesPanel'
@@ -71,6 +72,7 @@ export function CommandFireChrome({ credits }: { credits: ReactNode }) {
             <CommandSearch />
             <LayersPill />
             <CompactMenu />
+            <AppMenu />
           </>
         }
       />

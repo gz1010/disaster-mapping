@@ -45,6 +45,7 @@ import { FloodListNoticeBanner, FloodListPanel, FloodShowDetailsPill } from './F
 import { FixedCopy } from './FixedCopy'
 import { NARROW_QUERY, useMediaQuery } from './hooks'
 import { LayersPanel } from './LayersPanel'
+import { AppMenu } from '../menu/AppMenu'
 import { OverviewPanel } from './OverviewPanel'
 import { TopBar, TopBarBrand, ViewPill } from './TopBar'
 import { CompactMenu, LOWER48_TIP, ShowPanelsPill } from './topBarItems'
@@ -111,6 +112,7 @@ export function OverviewChrome({ credits }: { credits: ReactNode }) {
             {!narrow && byHazard(hazard, { fire: <OverviewStatus />, flood: <FloodStatus /> })}
             <ShowPanelsPill />
             <CompactMenu />
+            <AppMenu />
           </>
         }
       />

@@ -39,6 +39,7 @@ import { FixedCopy } from './FixedCopy'
 import { FloodLayersPanel } from './FloodLayersPanel'
 import { NARROW_QUERY, useMediaQuery } from './hooks'
 import { TopBar, ViewPill } from './TopBar'
+import { AppMenu } from '../menu/AppMenu'
 import { LayersPill, ShowPanelsPill } from './topBarItems'
 import { fmtAt } from '../../lib/time'
 import '../../styles/view-public.css'
@@ -132,6 +133,7 @@ export function PublicFloodChrome({ credits }: { credits: ReactNode }) {
             <CommandSearch variant="pill" />
             <LayersPill />
             <FireMenu />
+            <AppMenu />
           </>
         }
       />

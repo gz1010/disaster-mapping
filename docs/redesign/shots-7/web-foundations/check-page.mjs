@@ -8,7 +8,8 @@
 //   4. Esc closes the page, returns focus to the opener and Back-steps to the view (address without ?page=);
 //   5. the map is not remounted (the same canvas and map elements: a probe attribute set before survives), and the open
 //      event and the time are kept;
-//   6. the browser's Back closes a page; a reload with ?page= opens it and its back button closes it in place;
+//   6. the browser's Back closes a page; a reload with ?page= opens it and its back button closes it in place, with
+//      focus on the "More" menu button (no opener to return to);
 //   7. Forensic says "Back to 3D"; a phone says "Back" (44 px button) with no sideways scroll.
 //
 //   cd web && node ../docs/redesign/shots-7/web-foundations/check-page.mjs http://localhost:<vite-port> [--backend swiftshader]
@@ -155,8 +156,10 @@ try {
   check('a link / reload with ?page= opens the page, h1 focused', reload.title === 'Words explained' && reload.focus === 'page-title')
   await page.click('.page-back')
   await page.waitForFunction(() => !document.querySelector('.page-layer'), null, { timeout: 5000 })
-  const linked = await page.evaluate(() => ({ search: location.search, len: history.length }))
+  await page.waitForTimeout(300)
+  const linked = await page.evaluate(() => ({ search: location.search, len: history.length, more: document.activeElement?.hasAttribute('data-app-menu-trigger') }))
   check('its back button closes it in place (no Back out of the app)', linked.len === reload.len && !/page=|term=/.test(linked.search), linked.search)
+  check('with no opener (a link), focus goes to the "More" menu button', linked.more === true)
 
   // --- an unknown page is ignored ------------------------------------------------------------------------------------
   await page.goto(`${base}/?ws=map&page=settings`, { waitUntil: 'domcontentloaded' })

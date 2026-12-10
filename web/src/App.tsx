@@ -28,7 +28,10 @@ import { useStore } from './state/store'
 import { useWorkspace, useWorkspaceUrlSync, type PanelKey } from './state/workspace'
 import { Spinner } from './ui/controls'
 import { ErrorBanner, ForecastPill, StatusOverlay, Toasts } from './ui/Overlays'
+import { DataHealthPanel } from './ui/health/DataHealthPanel'
 import { PageHost } from './ui/page/PageHost'
+import { ExactViewSync } from './ui/share/ExactViewSync'
+import { SharedViewBanner } from './ui/share/SharedViewBanner'
 import { TooltipLayer } from './ui/Tooltip'
 // Public/Command: the map, its atmosphere and the chromes (brief 4, CONTRACT §15.2)
 import { ExtrasSync } from './extras/ExtrasSync'
@@ -122,6 +125,8 @@ export default function App() {
   useWorkspaceAttributes()
   return (
     <>
+      {/* brief 7: a shared link's parameters, applied once on start-up in either workspace (web-odds-links) */}
+      <ExactViewSync />
       {workspace === 'forensic' ? (
         <Suspense
           fallback={
@@ -139,6 +144,8 @@ export default function App() {
       ) : (
         <MapWorkspace />
       )}
+      {/* brief 7: the data-health panel opened from the "More" menu (web-data-health) */}
+      <DataHealthPanel />
       {/* brief 7: a full page (?page=) over both workspaces, through a portal on document.body (ui/page/PageHost.tsx) */}
       <PageHost />
     </>
@@ -394,6 +401,7 @@ function MapWorkspace() {
       {/* the overview panel shows the lists' loading / error / empty states; an unprepared fire gets a short notice */}
       {event != null && !notPrepared && byHazard(event, { fire: <StatusOverlay />, flood: null })}
       <div className="top-center">
+        <SharedViewBanner where="map" />
         <MissingFireNotice />
         <FloodMissingNotice />
         <ErrorBanner />

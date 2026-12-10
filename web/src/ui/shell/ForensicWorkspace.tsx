@@ -31,6 +31,8 @@ import { RightPanel } from '../RightPanel'
 import { TooltipLayer } from '../Tooltip'
 import { FireCard } from './FireCard'
 import { FixedCopy } from './FixedCopy'
+import { AppMenu } from '../menu/AppMenu'
+import { SharedViewBanner } from '../share/SharedViewBanner'
 import { NARROW_QUERY, useMediaQuery } from './hooks'
 import { switchWorkspace } from './handoff'
 import { FloodForensic } from '../forensic-flood/FloodForensic'
@@ -69,6 +71,7 @@ function OpenFireFirst() {
           </>
         }
         centre={<ViewPill />}
+        right={<AppMenu />}
       />
       <main className={`fx-empty-main${hasCard ? ' has-card' : ''}`}>
         <section className="mw-panel fx-empty-list" aria-labelledby="fx-empty-title">
@@ -130,8 +133,13 @@ function EntryControls({ narrow, dockFull, onDock, sheetOpen, onSheet }: { narro
 export default function ForensicWorkspace() {
   // one event at a time (hazards/openEvent.ts); each hazard has its own 3D branch
   const event = useOpenEvent()
-  if (event == null) return <OpenFireFirst />
-  return byHazard(event.hazard, { fire: <ForensicScene />, flood: <FloodForensic /> })
+  return (
+    <>
+      {/* brief 7: the "Shared view" banner at the top of the workspace (web-odds-links; renders nothing otherwise) */}
+      <SharedViewBanner where="forensic" />
+      {event == null ? <OpenFireFirst /> : byHazard(event.hazard, { fire: <ForensicScene />, flood: <FloodForensic /> })}
+    </>
+  )
 }
 
 function ForensicScene() {

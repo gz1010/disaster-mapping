@@ -16,6 +16,7 @@ import { IconButton } from './controls'
 import { IncidentPicker } from './IncidentPicker'
 import { Logo } from './Logo'
 import { AnalysisMenu, SettingsMenu, ShareButton, ViewMenu } from './Menus'
+import { AppMenu } from './menu/AppMenu'
 import { goToOverview } from './shell/fireActions'
 import { switchWorkspace } from './shell/handoff'
 import { BackButton, IconPill, TopBar, TopBarBrand, ViewPill } from './shell/TopBar'
@@ -126,6 +127,7 @@ export function Header() {
               <AnalysisMenu />
               <ShareButton />
               <SettingsMenu />
+              <AppMenu className="fx-tool" />
               <IconPill icon={<Minimize2 size={15} />} label="Hide panels (H)" className="fx-tool fx-hide" onClick={() => useStore.getState().setPanelsCollapsed(true)} />
             </nav>
           </>
