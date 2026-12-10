@@ -15,6 +15,13 @@
    burned area changed by more than 2 % (the forecast pool runs one forecast at a time). After a live forecast,
    :func:`prune_live_forecasts` keeps the newest :data:`KEEP_LIVE_FORECASTS` runs (disk stays bounded).
 
+Brief 7 (PLAN-7 3.5, D16, critique F1): a run whose ensemble is a **shadow** model (registry status ``shadow``, the
+AI ensemble today) is someone's test, never the loop's own forecast. :func:`_newest_forecast`, and so the 3-hour rule
+of :func:`needs_forecast`, count only non-shadow runs (an RRFS-anchored run counts: it is the loop's own run when HRRR
+is missing), and pruning keeps the newest :data:`KEEP_LIVE_FORECASTS` non-shadow runs and, apart from them, the newest
+:data:`KEEP_SHADOW_FORECASTS` shadow runs, so shadow runs never push regular runs out. Every run is saved in the
+forecast ledger before it is dropped (``ledger.hooks.ensure_fire_run``; normally it was recorded when it finished).
+
 On the first successful cycle (and while FIRE3D_AUTO_BUILD_LIVE=1) up to 4 live incidents with >= 100 acres and
 detections in the last 48 h are built, one after another, chosen from the whole lower-48 live list (BRIEF-3 round 2
 item 4). All heavy work runs in jobs or worker threads; the loop itself only schedules.
@@ -37,6 +44,7 @@ from .. import bundle, config
 from ..contracts import IncidentSummary, LiveStatus
 from ..grid import fallback_radius_m
 from ..timeutil import HOUR_MS, now_ms
+from ..weather import registry
 from .jobs import FORECAST_STEP_WEIGHTS, JobManager, get_manager
 
 log = logging.getLogger(__name__)
@@ -63,7 +71,8 @@ SUMMARY_SYNC_FIELDS = ("acres", "percent_contained", "updated_ms", "contained_ms
 RECORD_IDENTITY_FIELDS = ("name", "source_name", "record_source", "record_issuer", "uid", "calfire_uid", "agency",
                           "agency_code", "unique_fire_id", "aliases", "complex_name", "state", "time_zone",
                           "started_ms", "year")
-KEEP_LIVE_FORECASTS = 4            # newest ready runs kept per live bundle by the live loop ...
+KEEP_LIVE_FORECASTS = 4            # newest ready non-shadow runs kept per live bundle by the live loop ...
+KEEP_SHADOW_FORECASTS = 2          # ... and, apart from them, the newest ready shadow-model runs (brief 7, D16)
 PRUNE_MIN_AGE_H = 6.0              # ... and every run issued in the last 6 h
 PRUNE_GRACE_S = 3600.0             # unlisted run directories are deleted only after this (open views keep working)
 
@@ -295,12 +304,31 @@ def sync_live_summaries(summaries: list[IncidentSummary], lookup: Any = None) ->
     return changed
 
 
+def is_shadow_run(entry: dict) -> bool:
+    """A run whose ensemble is a shadow model (brief 7, D16): someone's test run, never the live loop's own."""
+    return registry.is_shadow(str(entry.get("ensemble") or ""))
+
+
+def _record_before_drop(bdir, run_id: str) -> None:
+    """Save a run in the forecast ledger before it leaves the bundle (brief 7; normally recorded when it finished).
+    Never raises: the hook is guarded, and so is its import."""
+    try:
+        from ..ledger import hooks
+
+        hooks.ensure_fire_run(bdir, run_id)
+    except Exception as e:  # noqa: BLE001 - housekeeping: the ledger never stops pruning
+        log.warning("live forecasts: %s not saved before pruning: %s", run_id, config.mask_secrets(e))
+
+
 def prune_live_forecasts(incident_id: str, keep: int = KEEP_LIVE_FORECASTS, min_age_h: float = PRUNE_MIN_AGE_H,
-                         grace_s: float = PRUNE_GRACE_S, now: int | None = None) -> list[str]:
-    """Bound the disk use of a live bundle's forecasts: manifest entries beyond the newest ``keep`` ready runs (and
-    failed runs) that were issued more than ``min_age_h`` ago are removed from the manifest first; run directories
-    that no manifest entry lists are deleted once they are ``grace_s`` old, so a view that has a run open keeps
-    working for a while. Historical bundles and running runs are never touched. Returns the removed run ids."""
+                         grace_s: float = PRUNE_GRACE_S, now: int | None = None,
+                         keep_shadow: int = KEEP_SHADOW_FORECASTS) -> list[str]:
+    """Bound the disk use of a live bundle's forecasts: manifest entries beyond the newest ``keep`` ready non-shadow
+    runs and the newest ``keep_shadow`` ready shadow runs (brief 7, D16), and failed runs, that were issued more than
+    ``min_age_h`` ago are removed from the manifest first; run directories that no manifest entry lists are deleted
+    once they are ``grace_s`` old, so a view that has a run open keeps working for a while. Every ready run is saved
+    in the forecast ledger before it is dropped. Historical bundles and running runs are never touched. Returns the
+    removed run ids."""
     import shutil
 
     bdir = bundle.bundle_dir(incident_id)
@@ -310,8 +338,14 @@ def prune_live_forecasts(incident_id: str, keep: int = KEEP_LIVE_FORECASTS, min_
     now = now or now_ms()
     runs = [f for f in m.get("forecasts") or [] if isinstance(f, dict)]
     ready = sorted((f for f in runs if f.get("status") == "ready"), key=lambda f: int(f.get("issued_ms") or 0), reverse=True)
+    regular = [f for f in ready if not is_shadow_run(f)]
+    shadow = [f for f in ready if is_shadow_run(f)]
     old = lambda f: now - int(f.get("issued_ms") or 0) > min_age_h * HOUR_MS  # noqa: E731
-    drop = {f["run_id"] for f in ready[keep:] if old(f)} | {f["run_id"] for f in runs if f.get("status") == "error" and old(f)}
+    drop = ({f["run_id"] for f in regular[keep:] if old(f)} | {f["run_id"] for f in shadow[keep_shadow:] if old(f)}
+            | {f["run_id"] for f in runs if f.get("status") == "error" and old(f)})
+    for f in ready:
+        if f["run_id"] in drop:
+            _record_before_drop(bdir, f["run_id"])
     if drop:
         bundle.update_manifest(bdir, lambda mm: mm.update(
             forecasts=[f for f in mm.get("forecasts") or [] if not (isinstance(f, dict) and f.get("run_id") in drop)]))
@@ -321,6 +355,7 @@ def prune_live_forecasts(incident_id: str, keep: int = KEEP_LIVE_FORECASTS, min_
     if fdir.is_dir():
         for d in fdir.iterdir():
             if d.is_dir() and d.name not in listed and time.time() - d.stat().st_mtime > grace_s:
+                _record_before_drop(bdir, d.name)          # a run no manifest lists (left over, or listed elsewhere)
                 shutil.rmtree(d, ignore_errors=True)
                 if d.name not in removed:
                     removed.append(d.name)
@@ -328,12 +363,15 @@ def prune_live_forecasts(incident_id: str, keep: int = KEEP_LIVE_FORECASTS, min_
 
 
 def _newest_forecast(m: dict) -> dict | None:
-    runs = [f for f in (m.get("forecasts") or []) if isinstance(f, dict) and f.get("status") == "ready"]
+    """The newest ready run that is not a shadow-model run (brief 7, D16)."""
+    runs = [f for f in (m.get("forecasts") or []) if isinstance(f, dict) and f.get("status") == "ready"
+            and not is_shadow_run(f)]
     return max(runs, key=lambda f: int(f.get("issued_ms") or 0)) if runs else None
 
 
 def needs_forecast(before: dict, after: dict, now: int | None = None) -> bool:
-    """Re-forecast when the newest ready forecast is > 3 h old (or missing) or the area changed > 2 %."""
+    """Re-forecast when the newest ready non-shadow forecast is > 3 h old (or missing) or the area changed > 2 %
+    (a shadow-model run never stands in for the loop's own run: brief 7, D16)."""
     now = now or now_ms()
     fx = _newest_forecast(after)
     if fx is None or now - int(fx.get("issued_ms") or 0) > FORECAST_MAX_AGE_H * HOUR_MS:

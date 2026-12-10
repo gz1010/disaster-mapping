@@ -275,7 +275,19 @@ def build_flood(flood_id: str, *, progress: ProgressFn | None = None, force: boo
         finally:
             shutil.rmtree(stage, ignore_errors=True)
     prog.finish("finish", f"Flood bundle ready ({_size_mb(bdir):.1f} MB)")
+    _record_in_ledger(flood_id, bdir)
     return m
+
+
+def _record_in_ledger(flood_id: str, bdir: Path) -> None:
+    """Brief 7 (PLAN-7 3.5): save the built bundle's NWS gauge forecasts and National Water Model series in the forecast
+    ledger (each once per issue or reference time). Never raises: a ledger failure never fails a build."""
+    try:
+        from ..ledger import hooks
+
+        hooks.record_flood_bundle(flood_id, bdir)
+    except Exception as e:  # noqa: BLE001 - the ledger never fails a build
+        log.warning("flood build: %s not saved in the forecast ledger: %s", flood_id, config.mask_secrets(e))
 
 
 def _size_mb(d: Path) -> float:

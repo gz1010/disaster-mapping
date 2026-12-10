@@ -637,7 +637,24 @@ def append_bundle(flood_id: str, summary: dict, *, now: int, reads: dict[str, in
             bundle.update_manifest(bdir, fn)
     except pipeline.BundleBusy:
         return False
+    if g_changed:
+        _record_in_ledger(flood_id, new_g)
     return True
+
+
+def _record_in_ledger(flood_id: str, gauges_doc: dict | None = None) -> None:
+    """Brief 7 (PLAN-7 3.5): save new NWS gauge forecasts (one record per gauge per issue time) in the forecast ledger
+    or, without ``gauges_doc``, the bundle's gauge forecasts and National Water Model series (after a rebuild).
+    Never raises: the ledger's hooks are guarded, and so is their import."""
+    try:
+        from ..ledger import hooks
+
+        if gauges_doc is not None:
+            hooks.record_gauge_forecasts(flood_id, gauges_doc)
+        else:
+            hooks.record_flood_bundle(flood_id)
+    except Exception as e:  # noqa: BLE001 - the ledger never fails a refresh
+        log.warning("flood live: %s not saved in the forecast ledger: %s", flood_id, config.mask_secrets(e))
 
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -915,6 +932,8 @@ def refresh_job_fn(flood_id: str, reason: str):
             if cur.get("status") == "ready":
                 bundle.update_manifest(bdir, fix)
         m = store.load_flood_manifest(flood_id) or {}
+        if m.get("status") == "ready":
+            _record_in_ledger(flood_id)          # the kept and the new series and forecasts (deduplicated by time)
         with STATE.lock:
             STATE.last_kept[flood_id] = list(kept)
         if kept:

@@ -252,3 +252,188 @@ def record_fire_run(bdir: Path, run_id: str, setup: Any = None, mode: str | None
 def ensure_fire_run(bdir: Path, run_id: str) -> str | None:
     """Record a ready run that the ledger does not hold yet (before it is pruned; backfill)."""
     return _record_fire_run(bdir, run_id, None, None)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Floods: official NWS river forecasts and the National Water Model's series
+# ---------------------------------------------------------------------------------------------------------------
+def _flood_manifest(flood_id: str, bdir: Path | None) -> tuple[Path | None, dict]:
+    from ..floods import store as fstore
+
+    if bdir is None:
+        try:
+            bdir = fstore.flood_dir(flood_id)
+        except ValueError:
+            return None, {}
+    return bdir, (bundle.load_manifest(bdir) or {}) if bdir is not None and Path(bdir).is_dir() else {}
+
+
+def gauge_issuer(forecast: dict | None, synthetic: bool) -> str:
+    """The River Forecast Center as NWS names it ("NWS West Gulf River Forecast Center"), else NWS itself."""
+    fc = forecast or {}
+    name = str(fc.get("producer_name") or "").strip()
+    if not name:
+        name = f"{fc.get('producer')} River Forecast Center" if fc.get("producer") else "National Weather Service"
+    if synthetic or name.startswith(("NWS", "National Weather Service", "NOAA")):
+        return name
+    return NWS_PREFIX + name
+
+
+def gauge_issue_ms(g: dict) -> int | None:
+    """The NWS issue time of a gauge's forecast: the series' issue time, else the forecast summary's."""
+    series = g.get("series") if isinstance(g.get("series"), dict) else {}
+    t = series.get("forecast_issued_ms") or (g.get("forecast") or {}).get("issued_ms")
+    return int(t) if t else None
+
+
+def gauge_record(flood_id: str, manifest: dict, doc: dict, g: dict, issued: int) -> tuple[dict, dict]:
+    """``(record, gauge.json payload)`` of one member gauge's forecast issued at ``issued`` (verbatim rows)."""
+    synthetic = bool(doc.get("synthetic"))
+    series = g.get("series") if isinstance(g.get("series"), dict) else {}
+    same = series.get("forecast_issued_ms") is not None and int(series["forecast_issued_ms"]) == issued
+    rows = list(series.get("forecast") or []) if same else []
+    fc = g.get("forecast") if isinstance(g.get("forecast"), dict) else None
+    times = [int(r[0]) for r in rows if r and r[0] is not None]
+    if not times and fc and fc.get("max_ms"):
+        times = [int(fc["max_ms"])]
+    src = doc.get("source") if isinstance(doc.get("source"), dict) else {}
+    issuer = gauge_issuer(fc, synthetic)
+    link = g.get("url") or (fc or {}).get("url")
+    payload = {
+        "lid": g.get("lid"), "name": g.get("name"), "waterbody": g.get("waterbody"), "state": g.get("state"),
+        "time_zone": g.get("time_zone"), "lat": g.get("lat"), "lon": g.get("lon"), "issuer": issuer, "link": link,
+        "issued_ms": issued, "forecast": fc, "forecast_rows": rows,
+        "stage_unit": series.get("stage_unit"), "flow_unit": series.get("flow_unit"),
+        "thresholds": g.get("thresholds"), "rfc": g.get("rfc"), "wfo": g.get("wfo"),
+        "data_attribution": g.get("data_attribution") or [], "source": src, "retrieved_ms": doc.get("retrieved_ms"),
+        "synthetic": synthetic,
+    }
+    rec = base_record(
+        id=f"flood/{flood_id}/{g['lid']}/{issued}", hazard="flood", product="gauge_forecast", kind="official",
+        mode=_bundle_mode(manifest), where_id=flood_id, where_name=manifest.get("name"), issuer=issuer,
+        source=str(src.get("name") or "NOAA National Water Prediction Service"),
+        providers=[PROVIDER_FIXTURE if synthetic else PROVIDER_NWS], issued_ms=issued,
+        start_ms=min(times) if times else None, end_ms=max(times) if times else None, link=link)
+    return rec, payload
+
+
+@guarded(0)
+def record_gauge_forecasts(flood_id: str, gauges_doc: dict | None, *, bdir: Path | None = None) -> int:
+    """Record each member gauge's NWS forecast once per issue time (``gauges_doc``: a ``RiverGaugesResponse`` dict, e.g.
+    the bundle's ``gauges.json``); returns how many new records were written."""
+    if not isinstance(gauges_doc, dict) or gauges_doc.get("status") != "available":
+        return 0
+    _, manifest = _flood_manifest(flood_id, bdir)
+    n = 0
+    for g in gauges_doc.get("gauges") or []:
+        if not isinstance(g, dict) or not g.get("member") or not g.get("lid"):
+            continue
+        issued = gauge_issue_ms(g)
+        if issued is None or store.exists(f"flood/{flood_id}/{g['lid']}/{issued}"):
+            continue
+        rec, payload = gauge_record(flood_id, manifest, gauges_doc, g, issued)
+        n += int(_write(rec, {"gauge.json": compact.json_bytes(payload)}))
+    return n
+
+
+def nwm_records(flood_id: str, manifest: dict, doc: dict) -> list[tuple[dict, dict]]:
+    """``(record, series.json payload)`` per National Water Model range in one ``nwm_series_<lid>.json`` file."""
+    synthetic = bool(doc.get("synthetic"))
+    src = doc.get("source") if isinstance(doc.get("source"), dict) else {}
+    reach = str(doc.get("reach_id") or doc.get("lid") or "unknown")
+    out = []
+    for s in doc.get("series") or []:
+        if not isinstance(s, dict) or not s.get("name") or s.get("reference_ms") is None:
+            continue
+        ref = int(s["reference_ms"])
+        times = [int(p[0]) for p in s.get("points") or [] if p]
+        payload = {**{k: v for k, v in doc.items() if k != "series"}, "series": [s]}
+        rec = base_record(
+            id=f"nwm/{flood_id}/{reach}/{s['name']}/{ref}", hazard="flood", product="nwm_series", kind="model",
+            mode=_bundle_mode(manifest), where_id=flood_id, where_name=manifest.get("name"),
+            issuer=str(src.get("name") or NWM_ISSUER) if synthetic else NWM_ISSUER,
+            source=str(src.get("name") or doc.get("label") or "National Water Model"),
+            providers=[PROVIDER_FIXTURE if synthetic else PROVIDER_NWM], issued_ms=ref,
+            start_ms=min(times) if times else None, end_ms=max(times) if times else None, link=src.get("url"))
+        out.append((rec, payload))
+    return out
+
+
+@guarded(0)
+def record_nwm_series(flood_id: str, bdir: Path | None = None) -> int:
+    """Record every National Water Model series the flood bundle keeps (``model/nwm_series_*.json``), once per range
+    and reference time; returns how many new records were written."""
+    bdir, manifest = _flood_manifest(flood_id, bdir)
+    if bdir is None or not manifest:
+        return 0
+    n = 0
+    for key, rel in sorted(((manifest.get("files") or {}).get("model") or {}).items()):
+        if not str(key).startswith("nwm_series_"):
+            continue
+        try:
+            doc = bundle.read_json(bundle.resolve_bundle_file(bdir, rel))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(doc, dict) or doc.get("status") != "available":
+            continue
+        for rec, payload in nwm_records(flood_id, manifest, doc):
+            if not store.exists(rec["id"]):
+                n += int(_write(rec, {"series.json": compact.json_bytes(payload)}))
+    return n
+
+
+@guarded(0)
+def record_flood_bundle(flood_id: str, bdir: Path | None = None) -> int:
+    """After a flood build or refresh: the gauge forecasts of its ``gauges.json`` and its NWM series."""
+    bdir, manifest = _flood_manifest(flood_id, bdir)
+    if bdir is None or manifest.get("status") != "ready":
+        return 0
+    try:
+        gauges = bundle.read_json(Path(bdir) / "gauges.json")
+    except (OSError, ValueError):
+        gauges = None
+    return record_gauge_forecasts(flood_id, gauges, bdir=bdir) + record_nwm_series(flood_id, bdir)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Weather at the fire (the model comparison's fetch)
+# ---------------------------------------------------------------------------------------------------------------
+@guarded(0)
+def record_weather_at_fire(incident_id: str, fetch: Any) -> int:
+    """One record per model that answered in a live comparison fetch (``weather.compare.Fetch``), with its
+    p10/p50/p90 series at the fire point as served; returns how many new records were written."""
+    from ..weather import compare
+
+    if str(getattr(fetch, "source", "")).startswith("fixture"):
+        return 0
+    try:
+        bdir = bundle.bundle_dir(incident_id)
+        manifest = bundle.load_manifest(bdir) or {}
+    except (OSError, ValueError):
+        manifest = {}
+    summary = manifest.get("summary") or {}
+    t = fetch.t_ms
+    n = 0
+    for m in fetch.models:
+        if m.state != "ok" or m.fetched_ms is None or registry.find(m.id) is None:
+            continue
+        rid = f"weather/{incident_id}/{m.id}/{int(m.fetched_ms)}"
+        if store.exists(rid):
+            continue
+        row = registry.get(m.id)
+        band = compare._compare_model(fetch, m, t)
+        have = [int(t[i]) for i in range(len(t)) if any(
+            band.get(f) and band[f]["p50"][i] is not None for f in compare.FIELDS)]
+        if not have:
+            continue
+        payload = {"incident_id": incident_id, "lat": fetch.lat, "lon": fetch.lon, "time_zone": fetch.time_zone,
+                   "t_ms": [int(x) for x in t], "model": band, "source": fetch.source,
+                   "provider_model": row.provider_model, "fetched_ms": int(m.fetched_ms)}
+        rec = base_record(
+            id=rid, hazard="weather", product="weather_at_fire", kind="model", mode=_bundle_mode(manifest),
+            where_id=incident_id, where_name=summary.get("name") or manifest.get("name"),
+            region=summary.get("accuracy_region") or None, issuer=row.issuer,
+            source=f"{fetch.source}:{row.provider_model}", models=[row.id], providers=[row.provider],
+            model_status=row.status, issued_ms=int(m.fetched_ms), start_ms=min(have), end_ms=max(have))
+        n += int(_write(rec, {"weather.json": compact.json_bytes(payload)}))
+    return n

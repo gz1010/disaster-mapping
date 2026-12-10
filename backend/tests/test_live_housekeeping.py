@@ -151,3 +151,103 @@ def test_new_detections_are_counted_after_the_latest_observation() -> None:
     assert not pipeline.has_new_detections(m, inside_before)
     assert pipeline.has_new_detections(m, inside_after)
     assert not pipeline.has_new_detections(m, outside) and not pipeline.has_new_detections(m, None)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Brief 7 (PLAN-7 3.5, D16, critique F1): shadow-model runs are never the loop's own run
+# ---------------------------------------------------------------------------------------------------------------
+def _add(bdir, run_id: str, issued: int, ensemble: str, anchor: str | None = None) -> None:
+    _add_run(bdir, run_id, issued)
+
+    def fn(m):
+        for f in m["forecasts"]:
+            if f["run_id"] == run_id:
+                f["ensemble"] = ensemble
+                if anchor:
+                    f["anchor"] = anchor
+
+    bundle.update_manifest(bdir, fn)
+
+
+def test_a_newer_shadow_run_does_not_stop_a_due_regular_run(tmp_data_dir) -> None:
+    from fire3d.weather import registry
+
+    ai = registry.ensemble_ids()[-1]
+    assert registry.is_shadow(ai)
+    bdir = make_bundle(tmp_data_dir / "incidents", iid="2026-alpha-fire-aaa111", mode="live")
+    now = now_ms()
+    _add(bdir, "fc-gfs", now - 4 * HOUR_MS, "gfs025")
+    _add(bdir, "fc-ai", now - 10 * 60_000, ai)
+    m = bundle.load_manifest(bdir)
+    assert live._newest_forecast(m)["run_id"] == "fc-gfs"
+    assert live.needs_forecast(m, m, now=now) is True                  # the GFS run is 4 h old: due
+    # an RRFS-anchored regular run is the loop's own run (when HRRR is missing): it counts
+    _add(bdir, "fc-rrfs", now - 30 * 60_000, "gfs025", anchor=registry.anchor_ids()[1])
+    m = bundle.load_manifest(bdir)
+    assert live._newest_forecast(m)["run_id"] == "fc-rrfs" and live.needs_forecast(m, m, now=now) is False
+    # only shadow runs: nothing stands in for the loop's own run
+    only = make_bundle(tmp_data_dir / "incidents", iid="2026-bravo-fire-bbb222", mode="live")
+    _add(only, "fc-ai", now - 60_000, ai)
+    mo = bundle.load_manifest(only)
+    assert live._newest_forecast(mo) is None and live.needs_forecast(mo, mo, now=now) is True
+
+
+def test_shadow_runs_never_push_regular_runs_out(tmp_data_dir) -> None:
+    from fire3d.weather import registry
+
+    ai = registry.ensemble_ids()[-1]
+    bdir = make_bundle(tmp_data_dir / "incidents", iid="2026-alpha-fire-aaa111", mode="live")
+    now = now_ms()
+    for i in range(4):                                     # four regular runs, 7-10 h old
+        _add(bdir, f"fc-gfs{i}", now - (7 + i) * HOUR_MS, "gfs025")
+    for i in range(5):                                     # five newer AI runs, 6.5-6.9 h old
+        _add(bdir, f"fc-ai{i}", now - (390 + 6 * i) * 60_000, ai)
+    gone = live.prune_live_forecasts("2026-alpha-fire-aaa111", now=now)
+    kept = [f["run_id"] for f in bundle.load_manifest(bdir)["forecasts"]]
+    assert sorted(gone) == ["fc-ai2", "fc-ai3", "fc-ai4"]           # beyond the two newest shadow runs
+    assert sorted(kept) == ["fc-ai0", "fc-ai1", "fc-gfs0", "fc-gfs1", "fc-gfs2", "fc-gfs3"]
+    assert live.KEEP_LIVE_FORECASTS == 4 and live.KEEP_SHADOW_FORECASTS == 2
+    # a fifth regular run pushes out the oldest regular one, never a shadow run's slot
+    _add(bdir, "fc-gfs-new", now - 6.2 * HOUR_MS, "gfs025")
+    assert live.prune_live_forecasts("2026-alpha-fire-aaa111", now=now) == ["fc-gfs3"]
+
+
+def test_prune_records_each_run_before_dropping_it(tmp_data_dir, monkeypatch) -> None:
+    """Runs leave the bundle only after the ledger holds them (normally recorded when they finished)."""
+    import fire3d.build.weather_bundle as weather_bundle
+    from fire3d.ledger import hooks, store
+    from fire3d.spread import ensemble
+    from test_spread_support import ORIGIN, H, make_weather
+
+    bdir = make_bundle(tmp_data_dir / "incidents", iid="2026-alpha-fire-aaa111", m=32, ignition_rc=(16, 10),
+                       mode="live", data_end_h=10.0)
+    monkeypatch.setattr(weather_bundle, "member_weathers", lambda *a, **k: [
+        make_weather(t0=ORIGIN - 72 * H, hours=300, speed_kmh=10.0, label="m0")])
+    runs = [ensemble.run_forecast(bdir, horizon_h=2, ensemble="none", workers=1, ledger=False).run_id for _ in range(2)]
+    assert store.list_records()[1] == 0
+    oldest, newest = runs
+
+    def age(mm):                                                   # the first run was issued an hour earlier
+        for f in mm["forecasts"]:
+            if f["run_id"] == oldest:
+                f["issued_ms"] = int(f["issued_ms"]) - HOUR_MS
+
+    bundle.update_manifest(bdir, age)
+    seen: list[tuple[str, bool]] = []
+    real = hooks.ensure_fire_run
+
+    def spy(b, rid):
+        listed = rid in {f["run_id"] for f in bundle.load_manifest(b)["forecasts"]}
+        seen.append((rid, listed))
+        return real(b, rid)
+
+    monkeypatch.setattr(hooks, "ensure_fire_run", spy)
+    old = now_ms() + 7 * HOUR_MS                                   # both runs are now older than 6 h
+    gone = live.prune_live_forecasts("2026-alpha-fire-aaa111", keep=1, now=old)
+    assert gone == [oldest] and seen == [(oldest, True)]           # recorded while still listed
+    rec = store.get(f"fire/2026-alpha-fire-aaa111/{oldest}")
+    assert rec is not None and rec["mode"] == "live" and rec["status"] == "recorded"
+    # a failing ledger never stops pruning
+    monkeypatch.setattr(hooks, "ensure_fire_run", lambda *a: (_ for _ in ()).throw(RuntimeError("locked")))
+    assert live.prune_live_forecasts("2026-alpha-fire-aaa111", keep=0, now=old) == [newest]
+    assert store.get(f"fire/2026-alpha-fire-aaa111/{newest}") is None

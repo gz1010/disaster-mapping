@@ -334,3 +334,58 @@ def test_gauge_step_failure_is_an_outage_not_no_gauge(recorded_flood, monkeypatc
                                            "source": fcopy.CREDIT_NWPS, "time_ms": None}
     assert fcopy.GAUGES_UNAVAILABLE in m["warnings"] and m["status"] == "ready"
     assert fcopy.CREDIT_NWPS not in [d["name"] for d in m["data_sources"]]
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Brief 7 (PLAN-7 3.5): a built flood's NWS gauge forecasts and National Water Model series go into the ledger
+# ---------------------------------------------------------------------------------------------------------------
+def test_a_build_records_gauge_forecasts_and_nwm_series(recorded_flood):
+    from fire3d.contracts import LedgerRecord, contract_problems
+    from fire3d.ledger import compact, store as ledger_store
+
+    summary, now, _ = recorded_flood
+    build.build_flood(summary["id"], now=now)
+    bdir = store.flood_dir(summary["id"])
+    gz = json.loads((bdir / "gauges.json").read_text())
+    recs, total, _ = ledger_store.list_records({"where": summary["id"]}, limit=200)
+    assert total == len(recs) > 0 and all(contract_problems(LedgerRecord, r) == [] for r in recs)
+    official = [r for r in recs if r["product"] == "gauge_forecast"]
+    members = [g for g in gz["gauges"] if g["member"] and ((g.get("series") or {}).get("forecast_issued_ms")
+                                                            or (g.get("forecast") or {}).get("issued_ms"))]
+    assert len(official) == len(members) > 0
+    for r in official:
+        g = next(x for x in members if r["id"].startswith(f"flood/{summary['id']}/{x['lid']}/"))
+        assert r["kind"] == "official" and r["hazard"] == "flood" and r["mode"] == "live" and r["providers"] == ["nws"]
+        assert r["models"] == [] and r["model_status"] is None and r["link"] == g["url"]
+        assert r["issuer"].startswith("NWS ") and "River Forecast Center" in r["issuer"]
+        payload = json.loads(ledger_store.read_payload(r["id"], "gauge.json"))
+        rows = (g.get("series") or {}).get("forecast") or []
+        assert payload["forecast_rows"] == [list(x) for x in rows] and payload["forecast"] == g["forecast"]
+        assert payload["issuer"] == r["issuer"] and payload["link"] == g["url"]
+    nwm = [r for r in recs if r["product"] == "nwm_series"]
+    files = [k for k in m_files(bdir) if k.startswith("nwm_series_")]
+    assert files and nwm and all(r["kind"] == "model" and r["providers"] == ["noaa-nwm"] for r in nwm)
+    for r in nwm:
+        s = json.loads(ledger_store.read_payload(r["id"], "series.json"))
+        assert len(s["series"]) == 1 and r["id"].endswith(f"/{s['series'][0]['name']}/{s['series'][0]['reference_ms']}")
+        assert compact.sha256(ledger_store.read_payload(r["id"], "series.json")) == r["files"][0]["sha256"]
+    # a rebuild with the same answers records nothing new (one record per issue and reference time)
+    build.build_flood(summary["id"], now=now, force=True)
+    assert ledger_store.list_records({"where": summary["id"]}, limit=200)[1] == total
+
+
+def m_files(bdir) -> dict:
+    return (json.loads((bdir / "manifest.json").read_text())["files"] or {}).get("model") or {}
+
+
+def test_a_ledger_failure_never_fails_a_flood_build(recorded_flood, monkeypatch):
+    from fire3d.ledger import store as ledger_store
+
+    summary, now, _ = recorded_flood
+
+    def boom(*a, **k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(ledger_store, "write_record", boom)
+    m = build.build_flood(summary["id"], now=now)
+    assert m["status"] == "ready" and ledger_store.list_records()[1] == 0

@@ -977,3 +977,54 @@ def test_cli_flood_catalog_and_build(recorded_list, monkeypatch, capsys):
 
 
 _ = (nwps,)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Brief 7 (PLAN-7 3.5): a new NWS forecast issue appended by the live loop goes into the ledger, once
+# ---------------------------------------------------------------------------------------------------------------
+def test_append_records_a_new_gauge_forecast_issue(recorded_flood, monkeypatch, jm):
+    from fire3d.ledger import store as ledger_store
+
+    summary, now, _ = recorded_flood
+    build.build_flood(summary["id"], now=now)
+    bdir = store.flood_dir(summary["id"])
+    before = {r["id"] for r in ledger_store.list_records({"product": "gauge_forecast"}, limit=200)[0]}
+    g0 = json.loads((bdir / "gauges.json").read_text())
+    lid = next(g["lid"] for g in g0["gauges"] if g["member"] and g.get("series"))
+    issued = int(now + 2 * HOUR_MS)
+
+    def newer(old, reads):                                   # NWPS answers with a forecast issued 2 h later
+        g = json.loads(json.dumps(next(x for x in old["gauges"] if x["lid"] == lid)))
+        g["series"]["forecast_issued_ms"] = issued
+        g["series"]["forecast"] = [[issued + k * HOUR_MS, 10.0 + k, None] for k in range(6)]
+        if g.get("forecast"):
+            g["forecast"]["issued_ms"] = issued
+        g["observed"]["valid_ms"] = issued
+        return {lid: g}
+
+    monkeypatch.setattr(flood_live, "fresh_member_gauges", newer)
+    assert flood_live.append_bundle(summary["id"], {**summary, "products": []}, now=now + 2 * HOUR_MS,
+                                    reads={"left": 0}) is True
+    recs = ledger_store.list_records({"product": "gauge_forecast"}, limit=200)[0]
+    new = [r for r in recs if r["id"] not in before]
+    assert [r["id"] for r in new] == [f"flood/{summary['id']}/{lid}/{issued}"]
+    r = new[0]
+    assert r["kind"] == "official" and r["mode"] == "live" and r["start_ms"] == issued
+    assert r["end_ms"] == issued + 5 * HOUR_MS
+    payload = json.loads(ledger_store.read_payload(r["id"], "gauge.json"))
+    assert payload["forecast_rows"] == [[issued + k * HOUR_MS, 10.0 + k, None] for k in range(6)]
+    # the same issue again: no new record
+    flood_live.append_bundle(summary["id"], {**summary, "products": []}, now=now + 3 * HOUR_MS, reads={"left": 0})
+    assert len(ledger_store.list_records({"product": "gauge_forecast"}, limit=200)[0]) == len(recs)
+
+
+def test_the_refresh_rebuild_records_without_duplicates(recorded_flood, monkeypatch, jm):
+    from fire3d.ledger import store as ledger_store
+
+    summary, now, _ = recorded_flood
+    build.build_flood(summary["id"], now=now)
+    n0 = ledger_store.list_records({"where": summary["id"]}, limit=200)[1]
+    assert n0 > 0
+    res = flood_live.refresh_job_fn(summary["id"], "satellite")(lambda *a: None)
+    assert res["status"] == "ready"
+    assert ledger_store.list_records({"where": summary["id"]}, limit=200)[1] == n0

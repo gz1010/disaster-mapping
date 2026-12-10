@@ -354,9 +354,11 @@ def get_fetch(incident_id: str, bdir: Path, manifest: dict, now: int | None = No
 
 
 def after_fetch(fetch: Fetch) -> None:
-    """Called once after every live fetch (not for fixtures). backend-ledger records the weather at the fire here
-    (PLAN-7 3.5: one record per model per model run). Never raises."""
-    return None
+    """Called once after every live fetch (not for fixtures): the forecast ledger records the weather at the fire here
+    (PLAN-7 3.5: one record per model per model run; the hook is guarded and never raises)."""
+    from ..ledger import hooks
+
+    hooks.record_weather_at_fire(fetch.incident_id, fetch)
 
 
 def serve_now(fetch: Fetch, now: int | None) -> int:
