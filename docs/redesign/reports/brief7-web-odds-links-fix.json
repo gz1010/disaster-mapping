@@ -1,0 +1,67 @@
+{
+  "role": "web-odds-links-fix",
+  "status": "done",
+  "summary": "Fixed every finding of the web-odds-links review except R9 (CONTRACT.md belongs to the orchestrator). R1 (blocker): a copied link leaves view= out while a device location or searched address is selected or the device location is shown, or when the camera frames a device location or searched address from this visit (memory only); new toast SHARE.copiedNoView. R2 (major): Forensic's hover P(BURN) is the counted pixel's k/n whenever the count is exact (hoverBurn). R3: the 'In testing: not yet scored' tag also shows on Command's model line. R4: Forensic links carry Forensic's own 3D layers in lyr with a '3d.' prefix and apply them. R5: no fstep from Public. R6-R8 nits fixed. Tests added for each; live checks and screenshots on fixture data.",
+  "commits": [
+    "424b5bf",
+    "a1938b1",
+    "71a62aa",
+    "(this commit: Fixes section and report)"
+  ],
+  "files": [
+    "web/src/share/exactView.ts",
+    "web/src/share/exactView.test.ts",
+    "web/src/share/sharedView.ts",
+    "web/src/share/sharedView.test.ts",
+    "web/src/share/shareCopy.ts",
+    "web/src/ui/odds/odds.ts",
+    "web/src/ui/odds/odds.test.ts",
+    "web/src/ui/odds/OddsDots.tsx",
+    "web/src/ui/odds/OddsDots.test.ts",
+    "web/src/scene/probe/ProbeDriver.tsx",
+    "web/src/scene/overlays/SceneOverlays.tsx",
+    "web/src/location/CommandReadout.tsx",
+    "web/src/location/oddsCheck.test.ts",
+    "web/src/ui/share/SharedViewBanner.tsx",
+    "web/src/ui/share/SharedViewBanner.test.ts",
+    "docs/redesign/contract7/web-odds-links.md",
+    "docs/redesign/reviews-7/web-odds-links.md",
+    "docs/redesign/shots-7/web-odds-links-fix/ (check-fixes.mjs and 8 screenshots)",
+    "docs/redesign/reports/brief7-web-odds-links-fix.json"
+  ],
+  "findings": {
+    "R1": "fixed (424b5bf)",
+    "R2": "fixed (a1938b1)",
+    "R3": "fixed (a1938b1)",
+    "R4": "fixed (424b5bf)",
+    "R5": "fixed (424b5bf)",
+    "R6": "fixed (a1938b1)",
+    "R7": "fixed (a1938b1)",
+    "R8": "fixed (a1938b1)",
+    "R9": "not fixed: CONTRACT.md is the orchestrator's; the as-built note lists the real names"
+  },
+  "gates": "web: typecheck pass; lint 55 warnings, all in src/scene (baseline); vitest 171 files, 2194 passed, 3 skipped; build pass. backend: pytest 1686 passed, 9 skipped. Leak scan (count only): FIRMS_MAP_KEY value 0 hits; EARTHDATA_TOKEN not set. 'FireTrace' 0.",
+  "live_checks": [
+    "Address in Command (camera flown to it, zoom 15): link has no view= and no sel=, toast copiedNoPoint",
+    "Address then the card's clear button: no view=, toast copiedNoView",
+    "'Use my location' in the overview: link ?ws=map&preset=command&shared=..., toast copiedNoView",
+    "Forensic link lyr=-3d.detections,3d.wind: Detections off, Wind on; a copy from Forensic wrote lyr=-3d.trees,-3d.detections,3d.wind",
+    "AIFS tag on the model line with More closed (forecast.json rewritten to ecmwf_aifs025 in the test browser only; no AIFS run in the fixtures), desktop and 390 px phone",
+    "Hover: 20,000 random points on fixture-live fx-001 with the app's own lib/geo + hoverBurn: 0 disagreeing boxes (largest gap before the fix: 62 points); review's worst point now 0% beside 0 of 31",
+    "Past-event link: banner texts while loading were '(no banner)' then the past wording only",
+    "Public flood: fstep null in Public, present in Command"
+  ],
+  "known_issues": [
+    "R1 is deliberately conservative: a camera within 1500 screen pixels (at its zoom) of a device location or searched address from this visit is left out, so a fire's own framing that contains the searched address also drops view=; the recipient then gets the event's own framing, which is the same view in that case.",
+    "Private points are remembered for the page visit only (memory, by design). A town or ZIP area search (no point selected) is not treated as private. A map click placed on one's own home is shared, as D11 allows for clicks.",
+    "R3 live check used a forecast.json rewritten in the browser, because the fixtures have no AIFS run.",
+    "Forensic links still do not apply pitch (pre-existing, documented).",
+    "One string was added to PLAN-7 section 6.3: SHARE.copiedNoView."
+  ],
+  "cross_role_requests": [
+    "Orchestrator: point CONTRACT \u00a718.3/\u00a718.4 at docs/redesign/contract7/web-odds-links.md (applyExactView lives in share/sharedView.ts; OddsDots has by/caption/className; buildExactView returns viewLeftOut; lyr may carry '3d.' entries; SHARE.copiedNoView added) (review R9)."
+  ],
+  "remaining_work": "None for this role.",
+  "ports": "API 8747 and web 5227, both stopped by PID (ports answered 000 afterwards).",
+  "outside_requests": "None. Fixture data with FIRE3D_LIVE=0; no Open-Meteo or FIRMS request."
+}

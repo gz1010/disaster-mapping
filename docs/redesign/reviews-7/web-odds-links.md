@@ -287,3 +287,139 @@ In `docs/redesign/shots-7/review-web-odds-links/`. I looked at each one.
 - `banner-run-gone-phone-reduced-motion.png`: the Shared view banner with RUN_GONE on a 390 px phone, under reduced
   motion.
 - `check-view-privacy.mjs`: the script behind R1. It needs the API and the web server on my ports.
+
+## Fixes
+
+- **Fixer role:** `web-odds-links-fix`. **Date:** 2026-12-10. **Ports:** API 8747 and web 5227, both stopped by PID
+  afterwards (both answered 000).
+- **Commits:**
+  - `424b5bf`: R1, R4 and R5, with their tests;
+  - `a1938b1`: R2, R3, R6, R7 and R8, with their tests;
+  - `71a62aa`: live checks, screenshots and the as-built note (`contract7/web-odds-links.md`);
+  - the commit that adds this section and the report `reports/brief7-web-odds-links-fix.json`.
+- I first confirmed each finding by reading the code. R1, R2, R4, R5 and R7 were also reproduced in the real app or by
+  a failing unit test before the fix.
+
+| Id | Severity | Outcome | What changed |
+|---|---|---|---|
+| R1 | blocker | fixed | A link leaves `view=` out when the selected point is a device location or an address, when the device location is shown, or when the camera frames a device location or a searched address from this visit (also after the address card is closed or the location hidden). |
+| R2 | major | fixed | Forensic's hover takes P(BURN) from the same pixel as the run count (k / n) whenever that count is exact. |
+| R3 | minor | fixed | "In testing: not yet scored" also shows on Command's model line, next to the sentence and the dots, so it is seen with "More" closed. |
+| R4 | minor | fixed | A Forensic link carries Forensic's own 3D layers in `lyr`, prefixed `3d.`, and opening the link applies them. |
+| R5 | minor | fixed | A flood link copied in Public writes no `fstep`. |
+| R6 | nit | fixed | The hover box is measured again when its zero line appears or goes. |
+| R7 | nit | fixed | A link to an event shows the banner only once the event is open and known to be live or past. |
+| R8 | nit | fixed | Under the model sentence the dots are hidden from screen readers when some runs reached the spot. |
+| R9 | nit | not fixed | Only the orchestrator edits CONTRACT.md. The as-built note gives the real names. |
+
+### R1 (blocker): the camera no longer carries a private point
+
+- **Rule** (`share/exactView.ts` `buildExactView`): `view=` is left out (`viewLeftOut`) when any of these holds:
+  - the selected point's source is `device` or `address` (then `sel` is left out too, as before);
+  - a device location is shown (`useWorkspace.device`);
+  - the camera centre lies within `PRIVATE_NEAR_PX` (1500) screen pixels, at the camera's zoom, of a device location
+    or a searched address from this visit.
+- **Why the third case:** the review's two cases are covered by the first two. But the card's clear button and "Stop
+  showing my location" leave the camera where it was, on the address or the device point. `share/sharedView.ts`
+  therefore remembers those points for this visit, in memory only (never stored, never in the address bar).
+- **Forensic:** the rule applies to the camera that Forensic hands back as well, so Forensic is covered.
+- **Toasts:**
+  - When the point was left out, the existing `copiedNoPoint` toast shows.
+  - When only the map position was left out, a new string `SHARE.copiedNoView` shows: "Link copied without the map
+    position, to keep out your location and searched addresses (they are never put in links)."
+  - So the toast never says "It does not include your location" while that location's map position was the risk.
+- **Who opens the link:** they get the event's own framing (or the overview's). That framing is the same one the
+  sender gets from "Incident".
+- **Tests:**
+  - `exactView.test.ts`: the camera centred on the private point at zooms 8 to 17; the device shown with no point and
+    with a clicked point; an address no longer selected, with the camera near it and far from it; `viewNear` at
+    0.95× and 1.05× the radius.
+  - `sharedView.test.ts`: the address in Command; "Use my location" in the overview (the toast is `copiedNoView`, and
+    "It does not include your location" is absent); the card closed and the location hidden; Forensic's 3D camera on
+    an address.
+  - In each case neither the latitude nor the longitude appears anywhere in the URL.
+  - With the old line restored, 9 of these tests fail.
+- **Live** (`shots-7/web-odds-links-fix/check-fixes.mjs`, the review's private point 36.15123, -121.38765):
+  - **Address in Command:** the link was `…&incident=fixture-live&t=…&mode=live&run=fx-001&shared=…`, with no `view`
+    and no `sel`. The toast was `copiedNoPoint` (`r1-address-no-view.png`).
+  - **Address, then the card's clear button:** no `view`; the toast was `copiedNoView`
+    (`r1-address-closed-no-view.png`).
+  - **"Use my location" in the overview:** `?ws=map&preset=command&shared=…`; the toast was `copiedNoView`
+    (`r1-device-no-view.png`).
+  - **"Back to the fire" after the address:** the fire's framing (zoom 10.9) still frames the address, about 7 km from
+    its centre, so `view` stays out. This is deliberate. The person who opens the link gets that same framing anyway.
+
+### R2 (major): P(BURN) and the count agree
+
+- **Change:** a new pure helper, `hoverBurn(nearest, smooth, members)` in `ui/odds/odds.ts`. `ProbeDriver.tsx` uses it.
+  - While the pixel's count is exact, `pBurn = k / n` from that pixel.
+  - Otherwise it stays the bilinear value, and no dots are drawn.
+- **Tests** (`odds.test.ts`): a float32 raster with a pixel boundary. Just west of the boundary the smooth value is
+  about 34 %, and the box now says 0 % beside 0 of 31. The test also sweeps the whole raster: the percentage is
+  k / n at every point.
+- **Live:** I ran the app's own `lib/geo` and `hoverBurn` over the fixture's real raster at 20,000 random points.
+  - Before the fix, the largest gap was 62 points. After it, no box disagrees.
+  - At the review's worst point the box now says "P(BURN) 0%" beside "0 of 31 runs" (it said 73 % before).
+  - A real hover read "P(BURN) 100% by horizon · 0% now" with "31 of 31 runs by Dec 13, 10:50 PST"
+    (`r2-forensic-hover.png`).
+  - Every pixel of `fixture-live/fx-001` is a whole number of runs, so the percentage there is always k / n.
+
+### R3 (minor): the tag on the first view
+
+- **Change:** `ModelLine` shows the same tag (`TAG_TEXT` with its tip) after the "Model" tag and before the sentence.
+  The run line in "More" keeps its own tag. No new wording.
+- **Test** (`oddsCheck.test.ts`): the tag is rendered on the model line for an AIFS run and an RRFS-anchored run, and
+  not for other runs.
+- **Live:** no AIFS run is in the fixtures. I rewrote `fx-001`'s `forecast.json` to `ecmwf_aifs025` in the test
+  browser only, and opened a Command link with `run=fx-001`. With "More" closed, the model line read: the tag
+  "EXPERIMENTAL MODEL", the tag "IN TESTING: NOT YET SCORED", then "29 of 31 model runs burned this spot by Dec 13,
+  10:50 PST (72 h)…".
+  Screenshots: `r3-testing-tag-on-model-line.png`, and `r3-testing-tag-phone.png` (390 px, the tag fits on the line).
+
+### R4 (minor): Forensic's layers in a Forensic link
+
+- **Change:** from Forensic, `lyr` also lists Forensic's own layers that differ from their defaults, prefixed `3d.`
+  (for example `-3d.trees,3d.wind`).
+  - Fire: `useStore.layers` against `DEFAULT_LAYERS`.
+  - Flood: `useForensicFlood.layers` against `FLOOD_FORENSIC_DEFAULTS`.
+- **Applying:** `applyExactView` sets those layers. A `3d.` key never switches a map layer of the same name, and
+  unknown keys are ignored. The map's own entries keep working as before.
+- **Tests:** build, parse, the prefix filter, applying for a fire and a flood, and a round trip that copies from
+  Forensic.
+- **Live:** `?ws=forensic&incident=fixture-live&lyr=-3d.detections,3d.wind&shared=…` turned Forensic's Detections off
+  and Wind on (`r4-forensic-link-layers.png`). A copy from Forensic then wrote `lyr=-3d.trees,-3d.detections,3d.wind`.
+- **Documentation:** the as-built note records this difference from the §5.4 table.
+
+### R5, R6, R7 and R8
+
+- **R5:**
+  - `fstep` is skipped when `isPublicView(s)`. A test covers Public, Command, and Forensic with `preset=public`.
+  - Live, in the running app: `fstep` was null in Public and `1795176000000` in Command.
+- **R6:** the measure key is now `n|k>0`.
+- **R7:**
+  - While the linked event is not open, or its live/past state is not known, the banner renders nothing. A missing
+    event already closes it. A test steps through nothing open, then loading, then past.
+  - Live, the banner texts seen while a past-event link loaded (polled every 50 ms) were "(no banner)" and then "Shared
+    view of a past event at Jul 2, 2025 11:00 PDT." only (`r7-banner-past.png`).
+- **R8:** with `caption="zero"` and k > 0, the dots are `aria-hidden`. At zero they keep the image with the full zero
+  line. Test added.
+
+### Not fixed
+
+- **R9:** CONTRACT §18.3 and §18.4 belong to the orchestrator. `contract7/web-odds-links.md` lists the real names
+  (now including `viewLeftOut`, `SCENE_LAYER_PREFIX`, `hoverBurn` and `copiedNoView`), for the final check to point at.
+
+### Gates after the fixes
+
+- **Web:**
+  - `npm run typecheck`: pass;
+  - `npm run lint`: 55 warnings, all in `src/scene` (the baseline);
+  - `npm test`: 171 files, 2194 passed, 3 skipped;
+  - `npm run build`: pass.
+- **Backend:** `uv run pytest -q`: 1686 passed, 9 skipped.
+- **Scans:**
+  - the secret scan of the changed files, count only: the `FIRMS_MAP_KEY` value appears 0 times, and
+    `EARTHDATA_TOKEN` is not set;
+  - "FireTrace": 0;
+  - the new strings have no "safe", no "low risk" and no Google.
+- **Outside requests:** no live outside request was made (fixture data, `FIRE3D_LIVE=0`).
