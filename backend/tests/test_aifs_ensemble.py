@@ -321,7 +321,8 @@ def test_model_note_only_for_ai_ensembles() -> None:
 
 
 def test_aifs_note_wording_is_neutral() -> None:
-    for s in (wcopy.AIFS_NOTE, wcopy.ENSEMBLE_PAST_HELD, wcopy.ENSEMBLE_PAST_HELD_RAW, registry.get(aifs_id()).note or ""):
+    for s in (wcopy.AIFS_NOTE, wcopy.ENSEMBLE_PAST_HELD, wcopy.ENSEMBLE_PAST_HELD_RAW, registry.get(aifs_id()).note or "",
+              wcopy.ENSEMBLE_STARTS_AFTER_RUN, wcopy.COMPARE_ANCHOR_EMPTY, wcopy.COMPARE_ANCHOR_REPLACED):
         low = s.lower()
         for bad in ("better", "smarter", "advanced", "cutting-edge", "more accurate", "safe", "low risk"):
             assert bad not in low, (bad, s)
