@@ -11,7 +11,8 @@
 // overview when it zooms out (debounced, no build, no framing, no history step; `incidentSource: 'zoom'`). The last
 // shown fires' bundle data stay cached, so focusing or opening one again is instant.
 // Brief 7 (D16, critique F1): the run a fire opens by default is defaultRunOf (models/status.ts), never a run of a model
-// in testing; a run kept from before, a run picked with selectForecast and a forecast job's own result are unchanged.
+// in testing; a run kept from before and a run picked with selectForecast are unchanged. A forecast job opens its own
+// run only when this tab started it (review R1): a job adopted from the server (another tab or person) keeps the shown run.
 import { create } from 'zustand'
 import { bundleUrl, describeError, fetchJson, getAircraft, getIncident, getIncidents, getJob, getLiveStatus, isNotFound, postBuild, postForecast } from '../api/client'
 import type {
@@ -31,7 +32,7 @@ import type {
 } from '../api/types'
 import { CATALOG_LISTS, catalogApply, catalogFail, catalogPatch, catalogPending, EMPTY_CATALOG, listsForModes, type CatalogList, type CatalogState } from './catalog'
 import { PAST_YEAR, SEASON_MIN_ACRES, SEASON_YEAR } from './overview'
-import { defaultRunOf } from '../models/status'
+import { defaultRunOf, isShadowEnsemble } from '../models/status'
 
 export type { CatalogList, CatalogState } from './catalog'
 
@@ -294,6 +295,68 @@ let aircraftSeq = 0
 /** Per-list request counters: an older answer for the same list never overwrites a newer one. */
 const listSeq: Record<CatalogList, number> = { live: 0, season: 0, historical: 0 }
 let focusTimer: ReturnType<typeof setTimeout> | null = null
+
+/** Forecast jobs this tab asked for (startForecast), by job id, each with whether the request named a model in testing.
+ *  Only these open the run they made when they finish. A job adopted from the server (`detail.job`: the fire's newest
+ *  job, which may be another tab's or another person's) never switches the shown run (brief 7 D16, review R1). Kept in
+ *  sessionStorage too, so a reload while the job runs still opens its run; when storage is missing or refused (Node
+ *  tests, blocked site data) the list lives in memory only. */
+const OWN_JOBS_KEY = 'fire3d.ownForecastJobs'
+const OWN_JOBS_MAX = 20
+
+function tabStorage(): Storage | null {
+  try {
+    return typeof globalThis.sessionStorage === 'undefined' ? null : globalThis.sessionStorage
+  } catch {
+    return null
+  }
+}
+
+function readOwnJobs(): [string, boolean][] {
+  try {
+    const raw = tabStorage()?.getItem(OWN_JOBS_KEY)
+    const v: unknown = raw ? JSON.parse(raw) : []
+    if (!Array.isArray(v)) return []
+    return v.filter((e): e is [string, boolean] => Array.isArray(e) && typeof e[0] === 'string' && typeof e[1] === 'boolean').slice(-OWN_JOBS_MAX)
+  } catch {
+    return []
+  }
+}
+
+const ownForecastJobs = new Map<string, boolean>(readOwnJobs())
+
+function saveOwnJobs(): void {
+  while (ownForecastJobs.size > OWN_JOBS_MAX) ownForecastJobs.delete(ownForecastJobs.keys().next().value as string)
+  try {
+    tabStorage()?.setItem(OWN_JOBS_KEY, JSON.stringify([...ownForecastJobs]))
+  } catch {
+    // storage refused: the list stays in memory
+  }
+}
+
+/** A forecast job this tab started; `shadowAsked`: the request named a model in testing. */
+function rememberOwnJob(jobId: string, shadowAsked: boolean): void {
+  ownForecastJobs.delete(jobId)
+  ownForecastJobs.set(jobId, shadowAsked)
+  saveOwnJobs()
+}
+
+/** Take a finished job off the list: undefined when this tab did not start it, else whether it asked for a model in
+ *  testing. */
+function takeOwnJob(jobId: string): boolean | undefined {
+  const own = ownForecastJobs.get(jobId)
+  if (own !== undefined) {
+    ownForecastJobs.delete(jobId)
+    saveOwnJobs()
+  }
+  return own
+}
+
+/** Forget every forecast job this tab started (tests). */
+export function clearOwnForecastJobs(): void {
+  ownForecastJobs.clear()
+  saveOwnJobs()
+}
 
 /** A shown fire's bundle data, kept after it is left (decision 10: re-focusing is instant). */
 interface CachedIncident {
@@ -696,11 +759,23 @@ export const useStore = create<AppState>()((set, get) => {
     }, 3000)
   }
 
-  /** After a forecast job: select the run it produced (or the newest ready run). */
+  /** After a forecast job (the manifest is already refreshed). A job this tab started opens the run it made: the person
+   *  asked for it, so a model in testing too, but only when the request named one (POST /forecast hands back another
+   *  person's running job instead of starting a second one). Any other job, and a job whose result names no run, keep
+   *  the shown run, or open the default run (D16) when none is shown; never a model in testing (review R1). */
   async function selectFinishedForecast(done: JobStatus) {
+    const shadowAsked = takeOwnJob(done.id)
+    const forecasts = get().manifest?.forecasts ?? []
     const result = (done.result ?? null) as { run_id?: unknown } | null
-    const runId = typeof result?.run_id === 'string' ? result.run_id : (get().manifest?.forecasts.find((f) => f.status === 'ready')?.run_id ?? null)
-    if (runId) await get().selectForecast(runId)
+    const made = typeof result?.run_id === 'string' ? forecasts.find((f) => f.run_id === result.run_id) : undefined
+    if (shadowAsked !== undefined && made && (shadowAsked || !isShadowEnsemble(made.ensemble))) {
+      await get().selectForecast(made.run_id)
+      return
+    }
+    const shown = get().forecastRunId
+    if (shown && forecasts.some((f) => f.run_id === shown && f.status === 'ready')) return
+    const fallback = defaultRunOf(forecasts)
+    if (fallback) await get().selectForecast(fallback.run_id)
   }
 
   return {
@@ -866,6 +941,8 @@ export const useStore = create<AppState>()((set, get) => {
       }
       try {
         const job = await postForecast(id, body)
+        // this tab asked for it: when it finishes, its run opens (selectFinishedForecast), even after a reload
+        rememberOwnJob(job.id, isShadowEnsemble(body.ensemble))
         if (get().incidentId !== id) return job
         set({ job, incidentError: null })
         if (job.status === 'done') {
