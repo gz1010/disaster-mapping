@@ -252,3 +252,67 @@ I looked at every screenshot. They are saved locally under `docs/redesign/shots-
 - **R4:** element widths measured with `getBoundingClientRect` at 390 and 360 px, with the More button present and with it removed from the DOM.
 - **R7 to R9:** reading the code against PLAN-7.
 - **Dropped:** whether chrome that renders through its own portal on `document.body` (for example the orbit hint) stays reachable while `#root` is inert. My probe could not check it, because the hint had already closed itself, so I made no finding.
+
+## Fixes
+
+- **Fixer role:** `web-foundations-fix`, on 2026-12-10, branch `claude/cool-mayer-ki7to6`.
+- **Ports:** API 8735 and web 5215. I stopped both servers by PID when I finished.
+- **Live requests:** none. I used fixture bundles only, with `FIRE3D_LIVE=0`.
+- **Commits:**
+  - `9fbc263`: R1;
+  - `3c0b804`: R2 to R7, with the browser check and the screenshots;
+  - this section and the report: the commit after these.
+
+I checked each finding before changing anything:
+- **R1:** the reviewer's repro passed on the old code, which confirmed the bug. On the fixed code it fails, as it should.
+- **R2, R3, R5 and R6:** the reviewer's browser probes gave the reported results on the old code.
+- **R4:** I measured the bar.
+
+### Fixed
+
+| Finding | What changed | Tests |
+|---|---|---|
+| **R1** (major) | `store.ts`: `startForecast` records each job it starts, by id, and whether the request asked for a model in testing. Only those jobs open their own run when they finish. A model-in-testing run opens only when the request asked for that model, because `POST /forecast` returns another person's running job instead of starting a second one. Any other job keeps the run on screen. If no run is shown, it opens `defaultRunOf` (D16). The "any ensemble" fallback is gone. The ids are also kept in `sessionStorage`, wrapped in `try`/`catch`, so a reload while your own job runs still opens its run. | 7 store tests. Someone else's AIFS job reached through a refresh: the viewer stays on `gfs-1`. The same job while the fire is being opened: `gfs-1`. Someone else's GFS job: the viewer keeps the run they picked. Your own AIFS job, followed by polling: `aifs-5` opens. Your own job after leaving the fire and coming back: its run opens. A reload during your own job: its run opens. A GFS request that the server answers with someone else's AIFS job: the viewer stays on `gfs-1`. Four of these fail on the old code. |
+| **R2** (major) | `PageHost.tsx`: `PageContent` is each page's error boundary, and it sits inside the layer, which is keyed by page. A page whose module cannot be fetched, or that fails while drawing, shows `PageFailed` inside the usual frame: the back button, the title "Could not open this page", the line "This page could not be opened just now. Try again, or go back. If it still does not open, reload this browser tab.", a "Try again" button and the two fixed lines. The app underneath stays mounted. `pages.ts`: React keeps a failed lazy load for good, so `pageLoader` gives the page a fresh lazy entry. "Try again", or the next open, then fetches the module again. | 3 unit tests: the boundary's fallback frame, "Try again" resetting the boundary, and a failed module being fetched again. Browser: a blocked chunk shows the notice and the map stays; "Try again" loads the page once the chunk is served; Esc closes it. A page that throws while drawing, at phone width, shows the notice, and the back button closes it. |
+| **R3** (minor) | The page layer ends with `div.page-toasts`. It is a zero-height `position: sticky; bottom: 0` strip holding the app's own `Toasts`, so toasts show 16 px above the bottom edge while the page scrolls. It is inside the dialog, so toasts are read out (`#root` is `aria-hidden` under a page) and their close button can be reached with Tab. It adds no scroll height. I fixed the comments in `PageHost.tsx` and `page.css`, and the role's contract note. | 1 unit test: the toast stack is inside the layer, after the page. Browser, map and Forensic: the toast is the top element at its centre, both at scroll 0 and at scroll 1200, and a short page keeps `scrollHeight == clientHeight`. |
+| **R4** (minor) | `appmenu.css`: in Forensic's bars on phones, the More button takes the bar's 34 px tool size and keeps the 44 px touch target from `::before`, as its neighbours do. In the fire bar (`Header.tsx`, class `fx-more`), between 341 and 760 px wide, it moves to the second row, left of "Hide panels", 12 px apart, so the two touch targets do not overlap. Making the button 34 px on its own would have given the name back only 6 px, so the move is what fixes it. | Measured, with the button in the second row and nothing overlapping. At 360 px the fire picker is 128 px and the name 33 px (before: 78 and 0). At 390 px they are 158 and 63 px (before: 108 and 13). At 430 px, 198 and 103 px. Browser check at 360 and 390 px. |
+| **R5** (minor) | `AppMenu.tsx`, with helpers in `appMenuState.ts`. On open, focus moves to the first control in the menu; if the menu is empty, it moves to the menu box (`tabindex -1`). Esc closes the menu and returns focus to the More button. The popover sits at the end of the page, so Tab at its edges is redirected: Shift+Tab before the first control closes the menu and focuses the button, and Tab after the last control closes it and focuses the control that follows the button. Moving focus to any other control outside the menu also closes it. A press on plain text inside the menu does not close it. | 5 unit tests of the helpers. Browser: Enter moves focus into the empty menu; Esc returns it to the button; with two stand-in items, focus lands on the first and Tab moves to the second; Shift+Tab out goes to the button; Tab out goes to "Copy reported incident coordinates", the control after the button; the button still toggles the menu. |
+| **R6** (minor) | `PageHost` keys `PageLayer` by page. A page opened over another page mounts a fresh layer, which starts at the top with its own error boundary. | 1 unit test (the portal's element key). It fails without the key. Browser: on the glossary at scroll 2000, opening the scorecard gives scroll 0, focus on `#page-title` at 15 px from the top, one layer, and the app still inert. |
+| **R7** (nit) | `AppMenu.tsx`: Public's tip is now `APP_MENU_TIP_PUBLIC`, "Words explained, data sources and freshness, and a link to this view". Public has no Scorecard (D9, PLAN-7 §5.5). Command and Forensic keep the §5.3 tip. | 1 unit test. I pinned the first AppMenu test to Command, so it still checks the full tip. |
+
+### Not fixed, and why
+
+- **R8 (nit):** moving `check-page.mjs` into `web/scripts/` and running it in the final check belongs to the orchestrator. `web/scripts/` and the final check are not this role's files. The role already filed it as a cross-role request.
+  - I added a second script in the same style, `docs/redesign/shots-7/web-foundations-fix/check-fixes.mjs`. It covers R2 to R6 and passes 22 of 22.
+  - The role's `check-page.mjs` still passes 22 of 22 on my ports.
+- **R9 (nit):** widening the grep in the final check is also the orchestrator's job. The three `case 'flood'` lines are click-hit or frame kinds, not hazard checks, as the reviewer found.
+- **R4 at 320 px:** on the narrowest phones, the second row has no room for the More button. The view pill ends at 246 px and "Hide panels" starts at 278 px. So the button stays in the first row at 34 px.
+  - There, the fire's name has no room, and it did not have any before brief 7 either.
+  - The picker's year chip slides under the View button. That was worse before this fix, when the button was 40 px.
+  - A full fix needs `styles/forensic-narrow.css`, which this role does not own: for example a narrower view pill, or no year chip at 340 px and below. I filed it as a cross-role request.
+
+### For the orchestrator
+
+- PLAN-7 §5.2 still says "Toasts stay inside the root … that is accepted". After R3, toasts show on pages and can be closed. Please update that line.
+- The R4 exception: in Forensic the More button is 34 px with a 44 px touch target, like the bar's other tools, not the 40 px pill that §5.6 asks for. Please confirm.
+- The slot owners (web-odds-links, web-glossary-cards, web-scorecard and web-data-health) must render each menu item as a real control, `button.app-menu-item` or `a.app-menu-item`. That way the first-item focus and the Tab rules find it. The role's contract note says this.
+
+### Gates after the fixes
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | pass |
+| `npm run lint` | pass. 55 warnings, all in `src/scene` (none added) |
+| `npm test` | pass. 160 files, 2002 passed, 3 skipped |
+| `npm run build` | pass |
+| `cd backend && uv run pytest -q` | pass. 1623 passed, 9 skipped. The other agent's backend work was uncommitted in the checkout at the time. |
+| `check-page.mjs` (the role's) | 22 of 22 |
+| `check-fixes.mjs` (this fix) | 22 of 22 |
+
+### Screenshots
+
+These are in `docs/redesign/shots-7/web-foundations-fix/`, and I looked at each one:
+- `page-failed-desktop.png` and `page-failed-phone.png`: R2;
+- `page-toast-visible.png`: R3, a toast over a page;
+- `forensic-fire-phone-360.png` and `forensic-fire-phone-390.png`: R4;
+- `appmenu-keyboard-focus.png`: R5, focus on the first item.
