@@ -33,8 +33,8 @@ budget) describe it.
 - `GET /api/weather-models` (`api/weather_models.weather_models_answer(served_ms)`): `registry.info` of every
   allowed row, `anchor_order`, `served_ms`; `Cache-Control: public, max-age=3600`.
 - `weather/compare.py`:
-  - `fetch_live(incident_id, lat, lon, tz, now)`: HRRR (4 days, forecast host), then each `registry.ensemble_ids()`
-    (11 days, ensemble host): 4 requests. RRFS only when HRRR has no forecast hours or answered HTTP 400 (HRRR is
+  - `fetch_live(incident_id, lat, lon, tz, now)`: HRRR (5 days, forecast host), then each `registry.ensemble_ids()`
+    (12 days, ensemble host): 4 requests (5 and 12 since the review fix R2; were 4 and 11). RRFS only when HRRR has no forecast hours or answered HTTP 400 (HRRR is
     then `unavailable`). Requests go through `W.om_request` (block-aware, counted, disk-cached
     `MODEL_COMPARE_TTL_S`). Over `OPEN_METEO_DAILY_SOFT_CAP` only `http.peek_cache` answers are used.
   - `get_fetch(incident_id, bdir, manifest, now)`: the memory cache, per incident with a lock. A fetch keeps
@@ -78,6 +78,9 @@ budget) describe it.
 | `OUTLOOK_LIVE_ONLY` | "The model fire-weather outlook is for live fires only: weather services keep these forecasts for about 90 days." |
 | `COMPARE_ALL_UNAVAILABLE` | "No weather model data could be fetched just now. Try again in a few minutes." |
 | `COMPARE_BUDGET` | "Disaster Mapping's daily budget of weather requests is used up; model data return after the reset (00:00 UTC)." |
+| `ENSEMBLE_STARTS_AFTER_RUN` (fix R1) | "its values begin at {time}, after this run's start at {start}" (the reason inside "{label} ensemble unavailable ({reason}); using {n} perturbed members instead") |
+| `COMPARE_ANCHOR_EMPTY` (fix R5) | "{label} returned no forecast hours." |
+| `COMPARE_ANCHOR_REPLACED` (fix R5) | "{label} returned no forecast hours; {other} is shown in its place." |
 
 ## Differences from PLAN-7
 
@@ -87,3 +90,19 @@ budget) describe it.
 - The live AIFS check with `past_days=3` could not be made: Open-Meteo answered with its daily-limit refusal (HTTP
   429) to this cloud computer's shared address. The F18 handling covers both cases. If past hours exist, nothing is
   held. If they do not, the note appears.
+
+## After the review (backend-ai-weather-fix)
+
+The review `docs/redesign/reviews-7/backend-ai-weather.md` and its "Fixes" section list each change. In short:
+- **R1:** a run whose own start lies before an ensemble's first value uses perturbed members (reason
+  `ENSEMBLE_STARTS_AFTER_RUN`); only spin-up hours are ever held. AIFS having no past hours is an assumption: the
+  `past_days=3` check was refused again (HTTP 429 daily limit, 2026-12-10).
+- **R2:** windows of 5 and 12 days; the out-of-reach sentence only when the model's own reach ends its values
+  (`ModelSeries.answer_end_ms`, the last hour the answer covered).
+- **R3:** the ensemble's control-run warnings skip the hours before its first value, use the registry label and say
+  "interpolated" only between values; the fallback warning names the model by its label.
+- **R4:** `disagree` is decided on the served (rounded) values.
+- **R5:** an empty HRRR answer has its own sentence.
+- **R6:** `after_fetch` is guarded.
+- **R7:** a fixture answer's `expires_ms` is `fetched_ms` + 6 h; its memory entry runs on the clock
+  (`Fetch.cache_until_ms`).

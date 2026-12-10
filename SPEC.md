@@ -557,9 +557,13 @@ model output.
 **Model comparison and outlook, as built** (`backend/fire3d/weather/compare.py`, `outlook.py`, `synthetic.py`):
 
 - *The point and the requests.* The fire point is the centre of the bundle's analysis area (4 decimals). One fetch
-  asks HRRR for 4 days on the forecast host, then each registry ensemble for 11 days on the ensemble host (ten local
-  days west of UTC): 4 requests. RRFS is asked as a fifth only when HRRR has no forecast hours (an empty answer or an
-  HTTP 400 error answer; never after a 5xx, a network error or a quota refusal). Requests go through
+  asks HRRR for 5 days on the forecast host, then each registry ensemble for 12 days on the ensemble host: 4
+  requests, each one weighted call. Open-Meteo counts `forecast_days` from 00 UTC of the day it is asked, so the
+  windows reach at least 96 h and 264 h past the fetch's hour: enough for RRFS's 84 h and for the 240 h comparison
+  when a fetch is served up to 12 h later (6 h in the disk cache, then 6 h in memory; review R2). RRFS is asked as a
+  fifth only when HRRR has no forecast hours (an empty answer or an HTTP 400 error answer; never after a 5xx, a
+  network error or a quota refusal). An empty HRRR row says "NOAA HRRR (3 km) returned no forecast hours; NOAA RRFS
+  (3 km) is shown in its place." (without the last clause when RRFS failed too; review R5). Requests go through
   `sources/weather.om_request` (counted against `OPEN_METEO_DAILY_SOFT_CAP`, disk-cached 6 h); over the soft cap only
   cached answers are used, and a model without one is `unavailable` with "Disaster Mapping's daily budget of weather
   requests is used up; ...". A fixture bundle (`fixture-*`, or a `weather.json` source starting `fixture`) answers
@@ -567,16 +571,22 @@ model output.
   so the "disagree" state shows).
 - *The memory cache.* One fetch per incident (a per-incident lock), kept 6 h from the clock time it was made, 30 min
   when a model failed, 10 min when all did; the comparison and the outlook share it. A provider failure is never an
-  HTTP error: the model, or the whole answer, is `unavailable` with a plain-words reason (`weather/copy.py`).
+  HTTP error: the model, or the whole answer, is `unavailable` with a plain-words reason (`weather/copy.py`). The
+  ledger's `after_fetch` hook is guarded: if it raises, the answer is still served and cached (review R6). A fixture
+  answer keeps its own fixed times (`expires_ms` = `fetched_ms` + 6 h, as the example answers), while its memory
+  entry runs on the clock (review R7).
 - *Bands.* Per model and hour, the 10th / 50th / 90th percentile across its runs (order statistics,
   `inverted_cdf`), raw model output (no anchoring), on `t_ms` = the current whole hour to +240 h (241 hours). A model
-  whose last hour has no value carries the out-of-reach reason ("NOAA HRRR (3 km) reaches 48 hours ahead; later hours are empty.").
+  whose last hour has no value because its own reach ended (its values stop before the end of its answer) carries
+  the out-of-reach reason ("NOAA HRRR (3 km) reaches 48 hours ahead; later hours are empty."); hours left empty only
+  by the request window carry no such sentence (review R2).
 - *Days.* Ten local days in the fire's time zone (23 h and 25 h on DST days; the first day starts at its local
   midnight even though values start at the current hour). Per family (physics: the physics ensembles pooled; AI: the
   AI ensembles) the middle run (p50 across the pooled runs) is taken only at the day's 00 / 06 / 12 / 18 UTC hours
   where both families have values; the day's family value is the highest wind, lowest humidity and highest
-  temperature over those hours. A variable disagrees when the two values differ by more than its threshold (wind
-  3 m/s, humidity 10 points, temperature 3 °C; exactly the threshold does not). A day is `complete` when all its
+  temperature over those hours. A variable disagrees when the two values as served (rounded: wind and temperature
+  to 2 decimals, humidity to 1) differ by more than its threshold (wind 3 m/s, humidity 10 points, temperature 3 °C;
+  exactly the threshold does not, review R4). A day is `complete` when all its
   sample hours inside the 240 h are compared and both families have values.
 - *Outlook.* Per local day (today from the current hour) and allowed ensemble row (registry order; a model without
   data has `members 0` and nulls): `members_dry_windy` = runs with at least one hour of humidity at or below 15 % and

@@ -5,9 +5,13 @@ PLAN-7 3.4, CONTRACT 18.2).
 :func:`fire3d.sources.weather.om_request` (block-aware, counted against ``OPEN_METEO_DAILY_SOFT_CAP`` with
 ``request_cost``, cached on disk for ``MODEL_COMPARE_TTL_S``):
 
-- the 3 km anchor (HRRR) for 4 days from the forecast host;
-- each registry ensemble (GFS 31, ECMWF IFS 51, ECMWF AIFS 51) for 11 days from the ensemble host, so ten local days
-  are covered west of UTC.
+- the 3 km anchor (HRRR) for 5 days from the forecast host;
+- each registry ensemble (GFS 31, ECMWF IFS 51, ECMWF AIFS 51) for 12 days from the ensemble host.
+
+Open-Meteo counts ``forecast_days`` from 00 UTC of the day it is asked, so these windows reach at least 96 h (5 days)
+and 264 h (12 days) past the fetch's hour, and still cover RRFS's 84 h and the 240 h comparison when the fetch is
+served 12 hours later (6 h in the disk cache, then 6 h in memory; review R2). Each costs one weighted call (fewer than
+14 days, 4 variables).
 
 That is **4 requests per live fire per 6 hours**, plus a fifth (RRFS) **only** when HRRR has no forecast hours (an
 empty answer, or an HTTP 400 error answer; never after a 5xx, a network error or a quota refusal). Every model id comes
@@ -24,7 +28,8 @@ and 18 UTC** (PLAN-7 D5, critique F7): the hours every ensemble computes (GFS an
 Open-Meteo fills the hours between). Families: physics-based = the physics ensembles pooled (GFS 31 + ECMWF 51); AI =
 the AI ensembles (AIFS 51). The anchors are drawn as lines for their reach and are not in the day comparison. Each
 family's day value uses the sample hours where *both* families have values; a variable "disagrees" when the two
-middles differ by more than its threshold (wind 3 m/s, humidity 10 points, temperature 3 °C).
+middles, as served (rounded: wind and temperature to 2 decimals, humidity to 1), differ by more than its threshold
+(wind 3 m/s, humidity 10 points, temperature 3 °C).
 
 Historical bundles answer ``state "live_only"`` (no request). The synthetic fixture bundles answer from
 :mod:`fire3d.weather.synthetic` (``source "fixture:synthetic"``, no request).
@@ -59,8 +64,8 @@ WIND_MS = 3.0                                # disagreement thresholds (D5), ech
 RH_PCT = 10.0
 TEMP_C = 3.0
 DAYS = 10                                    # local days in the comparison and the outlook
-ANCHOR_FORECAST_DAYS = 4                     # HRRR reaches about 48 h, RRFS about 84 h
-ENSEMBLE_FORECAST_DAYS = 11                  # ten local days west of UTC start up to a day after 00 UTC
+ANCHOR_FORECAST_DAYS = 5                     # HRRR reaches about 48 h, RRFS about 84 h; counted from 00 UTC (R2)
+ENSEMBLE_FORECAST_DAYS = 12                  # 240 h + up to 24 h since 00 UTC + up to 12 h served late (R2)
 PARTIAL_TTL_S = 1800.0                       # a fetch with a failed model is asked again after 30 min
 FAILED_TTL_S = 600.0                         # a fetch where every model failed: after 10 min
 REQUEST_TIMEOUT_S = 60.0
@@ -87,6 +92,8 @@ class ModelSeries:
     fetched_ms: int | None = None
     values: dict[str, np.ndarray] = field(default_factory=dict)   # field -> (members, T) float64
     quota: bool = False                      # refused by a request limit (Open-Meteo's or the app's own budget)
+    answer_end_ms: int | None = None         # the last hour the answer covered, with or without values (review R2);
+                                             # None (fixtures): the fetch's last hour
 
     @property
     def members(self) -> int:
@@ -111,6 +118,8 @@ class Fetch:
     reason: str | None = None
     requests: list[str] = field(default_factory=list)   # the registry ids asked, in order (tests, logs)
     made_ms: int | None = None               # the clock time the fetch was made (the memory cache's start)
+    cache_until_ms: int | None = None        # the memory cache's end on the clock; None: ``expires_ms``. Fixtures
+                                             # keep ``expires_ms`` on their own fixed time (review R7)
 
     def model(self, model_id: str) -> ModelSeries | None:
         for m in self.models:
@@ -187,6 +196,17 @@ def members_from_hourly(hourly: dict, t: np.ndarray) -> dict[str, np.ndarray]:
     return out
 
 
+def answer_end_ms(hourly: dict) -> int | None:
+    """The last hour an Open-Meteo ``hourly`` answer covers (its own time axis, values or not)."""
+    times = hourly.get("time")
+    if not times:
+        return None
+    try:
+        return int(max(int(x) for x in times)) * 1000
+    except (TypeError, ValueError):
+        return None
+
+
 class _Asker:
     """Asks Open-Meteo for one model at a time and turns failures into a model's state (never raises)."""
 
@@ -208,7 +228,9 @@ class _Asker:
                 resp = http.peek_cache("GET", url, params, config.MODEL_COMPARE_TTL_S)
                 if resp is None:
                     return ModelSeries(model_id, "unavailable", wcopy.COMPARE_BUDGET, quota=True), None
-            vals = members_from_hourly(_hourly_of(resp.json()), self.t)
+            hourly = _hourly_of(resp.json())
+            vals = members_from_hourly(hourly, self.t)
+            end = answer_end_ms(hourly)
         except W.WeatherQuotaExceeded as e:
             return ModelSeries(model_id, "unavailable", str(e), quota=True), 429
         except http.HttpError as e:
@@ -220,7 +242,7 @@ class _Asker:
         if vals["temp_c"].shape[0] == 0 or not np.isfinite(vals["temp_c"]).any():
             return ModelSeries(model_id, "unavailable", wcopy.compare_model_unavailable(label),
                                fetched_ms=int(resp.fetched_ms)), None
-        return ModelSeries(model_id, "ok", None, int(resp.fetched_ms), vals), None
+        return ModelSeries(model_id, "ok", None, int(resp.fetched_ms), vals, answer_end_ms=end), None
 
 
 def fetch_live(incident_id: str, lat: float, lon: float, time_zone: str, now: int | None = None) -> Fetch:
@@ -237,12 +259,14 @@ def fetch_live(incident_id: str, lat: float, lon: float, time_zone: str, now: in
         out.append(hrrr)
         future = t >= first_forecast
         empty = hrrr.state == "ok" and not np.isfinite(hrrr.values["temp_c"][:, future]).any()
-        if hrrr.state == "ok" and empty:
-            hrrr.state, hrrr.reason = "unavailable", wcopy.compare_model_unavailable(registry.label(anchors[0]))
+        if empty:   # it answered, without forecast hours (not a passing failure; review R5)
+            hrrr.state, hrrr.reason = "unavailable", wcopy.compare_anchor_empty(registry.label(anchors[0]))
         error_answer = hrrr.state == "unavailable" and status == 400
         if len(anchors) > 1 and (empty or error_answer):
             rrfs, _ = asker.ask(anchors[1], W.FORECAST_URL, ANCHOR_FORECAST_DAYS)
             out.append(rrfs)
+            if empty and rrfs.state == "ok":
+                hrrr.reason = wcopy.compare_anchor_empty(registry.label(anchors[0]), registry.label(anchors[1]))
     for model_id in registry.ensemble_ids():
         series, _ = asker.ask(model_id, W.ENSEMBLE_URL, ENSEMBLE_FORECAST_DAYS)
         out.append(series)
@@ -305,7 +329,8 @@ def get_fetch(incident_id: str, bdir: Path, manifest: dict, now: int | None = No
     with _lock(incident_id):
         hit = _cache.get(incident_id)
         made = hit.made_ms if hit is not None and hit.made_ms is not None else None
-        if hit is not None and made is not None and made <= now < hit.expires_ms:
+        until = (hit.cache_until_ms if hit.cache_until_ms is not None else hit.expires_ms) if hit is not None else 0
+        if hit is not None and made is not None and made <= now < until:
             return hit
         lat, lon = fire_point(manifest)
         tz = zone_of(manifest)
@@ -313,11 +338,17 @@ def get_fetch(incident_id: str, bdir: Path, manifest: dict, now: int | None = No
             from . import synthetic
 
             f = synthetic.fixture_fetch(incident_id, bdir, manifest, lat, lon, tz)
-            f.made_ms, f.expires_ms = now, int(now + float(config.MODEL_COMPARE_TTL_S) * 1000)   # its times are fixed
+            # its times are fixed: the answer keeps fetched_ms + 6 h (as the committed example), the memory cache runs
+            # on the clock (review R7)
+            f.made_ms, f.cache_until_ms = now, int(now + float(config.MODEL_COMPARE_TTL_S) * 1000)
         else:
             f = fetch_live(incident_id, lat, lon, tz, now)
             log.info("model compare %s: asked %s; %s", incident_id, ",".join(f.requests), f.state)
-            after_fetch(f)
+            try:
+                after_fetch(f)
+            except Exception as e:  # noqa: BLE001 - the hook must never break the routes or the cache (review R6)
+                log.warning("model compare %s: after_fetch failed (%s)", incident_id,
+                            config.mask_secrets(f"{type(e).__name__}: {e}")[:160])
         _cache[incident_id] = f
         return f
 
@@ -413,9 +444,23 @@ def _compare_model(fetch: Fetch, m: ModelSeries, t: np.ndarray) -> dict:
         nd = DECIMALS[f]
         out[f] = {f"p{q}": _round_list(percentile_rows(a, q), nd) for q in QUANTS}
     last = series_on(fetch, m, "temp_c", t[-1:])
-    if not np.isfinite(last).any():
+    if not np.isfinite(last).any() and reach_ended(fetch, m):
         out["reason"] = wcopy.compare_out_of_reach(registry.label(m.id), registry.get(m.id).reach_h)
     return out
+
+
+def reach_ended(fetch: Fetch, m: ModelSeries) -> bool:
+    """True when the model's own reach ended its values: its last value lies before the last hour its answer covered
+    (review R2). False when the values run to the end of the answer, so only the request window ended them: then
+    the out-of-reach sentence would not be true."""
+    a = m.values.get("temp_c")
+    if a is None or a.ndim != 2:
+        return False
+    have = np.flatnonzero(np.isfinite(a).any(axis=0))
+    if not have.size:
+        return False
+    end = int(fetch.t_ms[-1]) if m.answer_end_ms is None else min(int(m.answer_end_ms), int(fetch.t_ms[-1]))
+    return int(fetch.t_ms[have[-1]]) < end
 
 
 def family_middles(fetch: Fetch, family: str, hours: np.ndarray) -> tuple[list[str], dict[str, np.ndarray]]:
@@ -467,10 +512,14 @@ def compare_day(fetch: Fetch, date: str, a: int, b: int, axis: np.ndarray) -> di
                              "rh_p50_min_pct": _r(vals["rh_p50_min_pct"], 1), "temp_p50_max_c": _r(vals["temp_p50_max_c"], 2)})
     disagree: list[str] = []
     if both.any():
+        # decided on the values as served (rounded), so two values shown exactly a threshold apart never disagree
+        # (review R4)
         p, q = values["physics"], values["ai"]
-        for var, key, thr in (("wind", "wind_p50_max_ms", WIND_MS), ("rh", "rh_p50_min_pct", RH_PCT),
-                              ("temp", "temp_p50_max_c", TEMP_C)):
-            if p[key] is not None and q[key] is not None and abs(round(p[key] - q[key], 6)) > thr:
+        for var, key, thr, nd in (("wind", "wind_p50_max_ms", WIND_MS, DECIMALS["wind_ms"]),
+                                  ("rh", "rh_p50_min_pct", RH_PCT, DECIMALS["rh_pct"]),
+                                  ("temp", "temp_p50_max_c", TEMP_C, DECIMALS["temp_c"])):
+            pv, qv = _r(p[key], nd), _r(q[key], nd)
+            if pv is not None and qv is not None and abs(round(pv - qv, 6)) > thr:
                 disagree.append(var)
     complete = bool(len(inside) == len(samples) and len(samples) > 0 and both.all())
     return {"date": date, "start_ms": int(a), "end_ms": int(b), "families": families, "disagree": disagree,

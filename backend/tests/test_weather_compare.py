@@ -46,25 +46,29 @@ class FakeOM:
     """Answers one-point requests from 00 UTC of NOW's day for ``forecast_days`` days. The anchor's values end 48 h
     after the current hour (``hrrr_h``; 0: empty); ensembles follow their registry reach."""
 
-    def __init__(self, *, hrrr_h: int = 48, status: dict[str, int] | None = None, quota: set[str] | None = None):
+    def __init__(self, *, hrrr_h: int = 48, status: dict[str, int] | None = None, quota: set[str] | None = None,
+                 now: int = NOW):
         self.hrrr_h = hrrr_h
         self.status = dict(status or {})          # provider token -> HTTP status to answer with
         self.quota = set(quota or ())             # provider tokens answered with a daily-limit 429
+        self.now = int(now)                       # the fetch time: answers start at 00 UTC of its day
         self.calls: list[str] = []
+        self.params: list[dict] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         q = dict(request.url.params)
         tok = q["models"]
         self.calls.append(tok)
+        self.params.append(q)
         if tok in self.quota:
             return httpx.Response(429, json=QUOTA_BODY)
         if tok in self.status:
             return httpx.Response(self.status[tok], json={"error": True, "reason": f"Invalid model '{tok}'"})
-        day0 = datetime.fromtimestamp(NOW / 1000, timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        day0 = datetime.fromtimestamp(self.now / 1000, timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
         t0 = int(day0.timestamp())
         n = int(q["forecast_days"]) * 24
         ts = t0 + 3600 * np.arange(n)
-        mid = (ts * 1000 - floor_hour_ms(NOW)) / HOUR_MS
+        mid = (ts * 1000 - floor_hour_ms(self.now)) / HOUR_MS
         rid = registry.token_of(tok)
         row = registry.get(rid)
         reach = self.hrrr_h if row.role == "anchor" else row.reach_h
@@ -116,6 +120,15 @@ def test_rrfs_only_when_hrrr_is_empty(om) -> None:
     hrrr, rrfs = registry.anchor_ids()[:2]
     assert fake.calls == [token(hrrr), token(rrfs)] + [token(m) for m in ens_ids()]
     assert f.model(hrrr).state == "unavailable" and f.model(rrfs).state == "ok"
+    # review R5: it answered without forecast hours (not "no data could be fetched just now")
+    assert f.model(hrrr).reason == wcopy.compare_anchor_empty(registry.label(hrrr), registry.label(rrfs)) == \
+        "NOAA HRRR (3 km) returned no forecast hours; NOAA RRFS (3 km) is shown in its place."
+    # ... and when RRFS fails too, the sentence does not claim it is shown
+    om(FakeOM(hrrr_h=0, status={token(rrfs): 503}))
+    f = C.fetch_live("y", LAT + 1, LON, "UTC", NOW)            # another point: nothing cached
+    assert f.model(rrfs).state == "unavailable"
+    assert f.model(hrrr).reason == wcopy.compare_anchor_empty(registry.label(hrrr)) == \
+        "NOAA HRRR (3 km) returned no forecast hours."
 
 
 def test_rrfs_after_an_error_answer_but_not_after_a_5xx_or_a_quota(om) -> None:
@@ -226,6 +239,100 @@ def test_answer_shape_bands_and_reach(om) -> None:
     assert later["t_ms"][0] == floor_hour_ms(NOW) + 3 * HOUR_MS and later["fetched_ms"] == r["fetched_ms"]
 
 
+def test_a_fetch_served_after_00_utc_keeps_its_last_hours(om) -> None:
+    """Review R2: Open-Meteo counts forecast_days from 00 UTC of the day it is asked. A fetch made late in the UTC
+    day and served after 00 UTC (memory and disk keep it up to 6 h each) still covers the whole 240 h, and only a
+    model whose own reach ends its values gets the out-of-reach sentence."""
+    late = iso_to_ms("2026-12-10T22:10:00Z")
+    fake = om(FakeOM(now=late))
+    f = C.fetch_live("x", LAT, LON, "America/Los_Angeles", late)
+    asked = {registry.token_of(q["models"]): q["forecast_days"] for q in fake.params}
+    assert asked == {**{a: "5" for a in registry.anchor_ids()[:1]}, **{m: "12" for m in ens_ids()}}
+    assert all(W.request_cost(q) == 1.0 for q in fake.params)          # each still one weighted call
+    for served in ("2026-12-11T01:30:00Z", "2026-12-11T03:30:00Z", "2026-12-11T10:10:00Z"):   # up to 12 h later
+        r = C.compare_response(f, iso_to_ms(served))
+        assert contract_problems(ModelCompareResponse, r) == []
+        for m in r["models"]:
+            row = registry.get(m["id"])
+            reach_end = floor_hour_ms(late) + (fake.hrrr_h if row.role == "anchor" else row.reach_h) * HOUR_MS
+            ends_inside = reach_end < r["t_ms"][-1]
+            assert (m["wind_ms"]["p50"][-1] is None) == ends_inside, (served, m["id"])
+            # the sentence only where the model's own reach ends the values (HRRR 48 h; GFS 31's 240 h from 22 UTC)
+            expect = wcopy.compare_out_of_reach(row.label, row.reach_h) if ends_inside else None
+            assert m["reason"] == expect, (served, m["id"], m["reason"])
+        ecmwf = [m for m in r["models"] if registry.get(m["id"]).reach_h >= 360]
+        assert len(ecmwf) == 2 and all(m["reason"] is None for m in ecmwf)
+
+
+def test_the_request_window_ending_never_says_out_of_reach(om, monkeypatch) -> None:
+    """With the old 11-day window the last hours served after 00 UTC are empty: they stay empty, but the rows do not
+    claim that the model's reach ended them (review R2)."""
+    monkeypatch.setattr(C, "ENSEMBLE_FORECAST_DAYS", 11)
+    late = iso_to_ms("2026-12-10T22:10:00Z")
+    om(FakeOM(now=late))
+    f = C.fetch_live("x", LAT, LON, "UTC", late)
+    r = C.compare_response(f, iso_to_ms("2026-12-11T01:30:00Z"))
+    for m in r["models"]:
+        if registry.get(m["id"]).reach_h >= 360:          # ECMWF 51 and AIFS: the window, not the model, ended
+            p50 = m["wind_ms"]["p50"]
+            assert p50[-1] is None and p50[-24] is not None
+            assert m["reason"] is None, m
+
+
+def test_disagree_is_decided_on_the_served_values() -> None:
+    """Review R4: humidity 15.05 against 25.14 is served as 15.1 and 25.1, exactly 10 points apart, so it does not
+    disagree; 25.16 (served 25.2) does."""
+    for ai_rh, served, expect in ((25.14, 25.1, []), (25.16, 25.2, ["rh"])):
+        f = _cycle_fetch("UTC")
+        for m in f.models:
+            m.values["rh_pct"] = np.full_like(m.values["rh_pct"], ai_rh if registry.get(m.id).family == "ai" else 15.05)
+        _, a, b = C.local_days(int(f.t_ms[0]), "UTC", 3)[1]
+        day = C.compare_day(f, "d", a, b, f.t_ms[:241])
+        fams = {x["family"]: x for x in day["families"]}
+        assert fams["physics"]["rh_p50_min_pct"] == 15.1 and fams["ai"]["rh_p50_min_pct"] == served
+        assert day["disagree"] == expect, day
+
+
+def test_a_failing_after_fetch_hook_breaks_nothing(om, tmp_data_dir, fixture_live_bundle, monkeypatch) -> None:
+    """Review R6: the ledger's hook is guarded; the routes still answer and the fetch is still cached."""
+    import shutil
+
+    from fire3d import bundle
+
+    fake = om(FakeOM())
+    bdir = tmp_data_dir / "incidents" / "live-b"
+    shutil.copytree(fixture_live_bundle, bdir)
+    monkeypatch.setattr(C, "is_fixture", lambda iid, b: False)
+    seen = []
+
+    def boom(fetch: C.Fetch) -> None:
+        seen.append(fetch.incident_id)
+        raise RuntimeError("ledger disk full")
+
+    monkeypatch.setattr(C, "after_fetch", boom)
+    m = bundle.load_manifest(bdir)
+    f1 = C.get_fetch("live-b", bdir, m, NOW)
+    assert f1.state == "ok" and seen == ["live-b"]
+    assert C.get_fetch("live-b", bdir, m, NOW + HOUR_MS) is f1 and len(fake.calls) == 4 and seen == ["live-b"]
+
+
+def test_fixture_answers_keep_their_own_times(tmp_data_dir, fixture_live_bundle) -> None:
+    """Review R7: a fixture's answer has expires_ms = fetched_ms + 6 h (as the committed example), while the memory
+    cache runs on the clock."""
+    from fire3d import bundle
+
+    C.clear_cache()
+    m = bundle.load_manifest(fixture_live_bundle)
+    wall = iso_to_ms("2030-01-01T00:00:00Z")                   # far from the fixture's own day
+    f = C.get_fetch("fixture-live", fixture_live_bundle, m, wall)
+    r = C.compare_response(f, wall)
+    ttl = int(config.MODEL_COMPARE_TTL_S * 1000)
+    assert r["source"] == "fixture:synthetic" and r["expires_ms"] == r["fetched_ms"] + ttl
+    assert C.get_fetch("fixture-live", fixture_live_bundle, m, wall + ttl - 1) is f          # kept on the clock
+    assert C.get_fetch("fixture-live", fixture_live_bundle, m, wall + ttl) is not f
+    C.clear_cache()
+
+
 def test_days_are_local_and_the_first_is_incomplete(om) -> None:
     om(FakeOM())
     f = C.fetch_live("x", LAT, LON, "America/Los_Angeles", NOW)
@@ -291,7 +398,8 @@ def _shifted_fetch(field: str, shift: float) -> C.Fetch:
 @pytest.mark.parametrize("field,var,thr", [("wind_ms", "wind", C.WIND_MS), ("rh_pct", "rh", C.RH_PCT),
                                            ("temp_c", "temp", C.TEMP_C)])
 def test_disagree_only_beyond_the_threshold(field, var, thr) -> None:
-    for shift, expect in ((thr, []), (-thr, []), (thr + 0.05, [var]), (-(thr + 0.05), [var])):
+    # beyond: 0.15 more, so even humidity's one-decimal rounding (R4) keeps the served gap above the threshold
+    for shift, expect in ((thr, []), (-thr, []), (thr + 0.15, [var]), (-(thr + 0.15), [var])):
         f = _shifted_fetch(field, shift)
         _, a, b = C.local_days(int(f.t_ms[0]), "UTC", 3)[1]
         day = C.compare_day(f, "d", a, b, f.t_ms[:241])
