@@ -1,0 +1,117 @@
+{
+  "role": "backend-foundations-fix",
+  "brief": 7,
+  "status": "done",
+  "summary": "Fixed the review of backend-foundations (docs/redesign/reviews-7/backend-foundations.md). Each finding was checked first: R1 and R2 with tests that failed on the old code, R3 by running the old function. R1 (major, 3ecff48): only an HTTP 400 takes the error-answer path now. A non-quota 429, a 403 or a 404 keeps the old behaviour (http backoff for the 429, chunk skipped) with no GFS-alone retry and no RRFS request. R2 (8be84a1): runs that reuse stored bundle weather, or fall back to it or to weather.json, now carry the weather/copy.py anchor sentence (RRFS, RRFS after an error, or GFS when the window reaches forecast hours). R3 (bf32952): a negative or not-finite FIRE3D_CACHE_MAX_MB / FIRE3D_LEDGER_MAX_MB gives the default instead of 0 ('no cap') or an OverflowError on import. R4 (bf32952): the past-window anchor convention is documented in SPEC 5.5, contracts.py and types.ts. R5 (bf32952): the secrets table is the one list of Earthdata hosts. R6 (inline cache trim on a thread) is not fixed: it is optional, the plan allows the inline trim, and a thread adds shutdown risks. A Fixes section was appended to the review (0c0cc1f).",
+  "commits": [
+    "3ecff48",
+    "8be84a1",
+    "bf32952",
+    "0c0cc1f"
+  ],
+  "files": [
+    "backend/fire3d/sources/weather.py",
+    "backend/fire3d/build/weather_bundle.py",
+    "backend/fire3d/spread/ensemble.py",
+    "backend/fire3d/config.py",
+    "backend/fire3d/http.py",
+    "backend/fire3d/contracts.py",
+    "web/src/api/types.ts",
+    "SPEC.md",
+    "docs/validation.md",
+    "backend/tests/test_weather_source.py",
+    "backend/tests/test_weather_bundle.py",
+    "backend/tests/test_spread_ensemble.py",
+    "backend/tests/test_config.py",
+    "backend/tests/test_secrets_table.py",
+    "docs/redesign/reviews-7/backend-foundations.md",
+    "docs/redesign/shots-7/backend-foundations-fix/forensic-rrfs-run-warnings.png",
+    "docs/redesign/reports/brief7-backend-foundations-fix.json"
+  ],
+  "findings": {
+    "R1": {
+      "severity": "major",
+      "outcome": "fixed",
+      "commit": "3ecff48",
+      "verified": "test_only_a_400_is_an_error_answer failed on the old code for 429/403/404 (requests gfs_hrrr,gfs_seamless, then gfs_seamless, then ncep_rrfs_conus)",
+      "fix": "sources/weather.py: the F11 path only for e.status == 400; any other 4xx is handled like a 5xx (chunk skipped, warning)",
+      "tests": [
+        "backend/tests/test_weather_source.py::test_only_a_400_is_an_error_answer[429|403|404]"
+      ]
+    },
+    "R2": {
+      "severity": "minor",
+      "outcome": "fixed",
+      "commit": "8be84a1",
+      "verified": "end-to-end run on a fixture-live copy with stored RRFS weather fetched 10 min earlier: anchor rrfs_conus, no ANCHOR_RRFS_USED in the old run warnings",
+      "fix": "weather_bundle.deterministic_grid adds the anchor sentence on both stored-weather paths (anchor_note, has_anchor_note); ensemble.py does the same on the weather.json fallback",
+      "tests": [
+        "backend/tests/test_spread_ensemble.py::test_run_on_stored_rrfs_weather_says_so",
+        "backend/tests/test_spread_ensemble.py::test_run_on_stored_weather_keeps_the_builds_anchor_sentence",
+        "backend/tests/test_spread_ensemble.py::test_weather_json_fallback_names_an_rrfs_anchor",
+        "backend/tests/test_weather_bundle.py::test_members_on_stored_weather_name_their_anchor",
+        "backend/tests/test_weather_bundle.py::test_anchor_note_rules"
+      ]
+    },
+    "R3": {
+      "severity": "minor",
+      "outcome": "fixed",
+      "commit": "bf32952",
+      "verified": "old _env_mb_bytes: -5 -> 0, nan -> 0, inf -> OverflowError",
+      "fix": "config._env_mb_bytes: not finite or negative -> default; explicit 0 still means no cap",
+      "tests": [
+        "backend/tests/test_config.py::test_env_cap_sizes_never_mean_no_cap_by_mistake",
+        "backend/tests/test_config.py::test_an_infinite_cap_does_not_stop_the_import"
+      ]
+    },
+    "R4": {
+      "severity": "nit",
+      "outcome": "fixed (docs, as suggested)",
+      "commit": "bf32952",
+      "fix": "SPEC 5.5, contracts.py and types.ts: for a window with no forecast hours the anchor is hrrr, else gfs_seamless by convention (also for ERA5-filled hours); fixtures read as hrrr; read weather.source before grouping by anchor"
+    },
+    "R5": {
+      "severity": "nit",
+      "outcome": "fixed",
+      "commit": "bf32952",
+      "fix": "config.EARTHDATA_AUTH_HOSTS is now a read-only copy of SECRETS['EARTHDATA_TOKEN'].hosts; docstrings point to the table",
+      "tests": [
+        "backend/tests/test_secrets_table.py::test_the_table_is_the_only_list_of_earthdata_hosts"
+      ]
+    },
+    "R6": {
+      "severity": "nit (optional)",
+      "outcome": "not fixed",
+      "why": "The plan allows the inline trim (gated once per 10 min per process). A daemon thread can be killed mid-trim when a short CLI run exits, leaving a .bin without its .json partner, and the cache-cap tests would have to wait for the thread. The gain is a pause of about 2 s at most once per 10 min on a 40,000-file cache. Left as a follow-up for the integrator."
+    }
+  },
+  "verification": {
+    "backend_pytest": "cd backend && uv run pytest -q: 1557 passed, 9 skipped (2026-12-10, after all fixes)",
+    "web_typecheck": "exit 0",
+    "web_lint": "55 warnings, all in src/scene (baseline); none added",
+    "web_test": "160 files, 1984 passed, 3 skipped",
+    "web_build": "exit 0",
+    "contract_triple": "no shape change; comments on ForecastWeather.anchor aligned in SPEC 5.5, contracts.py and types.ts; test_contracts / test_model_contracts / test_endpoint_contracts pass",
+    "api_e2e": "uvicorn on 8731 (FIRE3D_LIVE=0, FIRE3D_DATA_DIR = a scratch copy of fixture-live with RRFS-anchored stored weather): the run's forecast.json served weather.anchor rrfs_conus and the RRFS sentence as its first warning; web on 5211; both stopped by PID, ports confirmed closed",
+    "live_requests": "none (fake transports only; Open-Meteo was not contacted)",
+    "secret_leak_scan": "count-only: FIRMS key 0 in tracked files, 0 in git diff fb26646..HEAD, 0 in scratch files; EARTHDATA_TOKEN not set",
+    "naming": "0 hits of the reference demo's name in the diff"
+  },
+  "screenshots": [
+    "docs/redesign/shots-7/backend-foundations-fix/forensic-rrfs-run-warnings.png"
+  ],
+  "contract_deviations": [],
+  "known_issues": [
+    "R2 edge case: a live bundle whose stored weather is RRFS-anchored, plus a run whose window lies wholly in the past. GridWeather.run_anchor still reports rrfs_conus, so the run now carries the RRFS sentence, which matches its anchor field though RRFS may not have driven any of its hours. This case is rare.",
+    "R6 left open: the cache trim still runs inline in the download that triggers it (at most once per 10 min per process)."
+  ],
+  "cross_role_requests": [
+    "CONTRACT §18 (line ~5350) and PLAN-7 §3.2 (line ~395) still say a '4xx' error answer gets the GFS-alone retry. Since R1 the code, SPEC, docs/validation.md and PLAN-7 §7.1 say HTTP 400 only, and any other 4xx (a non-quota 429, a 403, a 404) is handled like a 5xx. Whoever owns CONTRACT.md / PLAN-7.md: change '4xx' to 'HTTP 400' there.",
+    "backend-ledger: when grouping scores by anchor, skip runs whose weather.source starts with 'fixture:' or holds only 'archive:era5'; their anchor is a convention (SPEC 5.5, review R4)."
+  ],
+  "notes_for_integrator": [
+    "The review's notes for the integrator still stand and belong to other roles: api/live.py should not count shadow runs (backend-ledger); the Forensic run list needs the 'In testing' tag (web-model-compare); the README should mention cache status|trim, FIRE3D_CACHE_MAX_MB and the RRFS fallback.",
+    "New helpers in build/weather_bundle.py: anchor_note(anchor, reaches_forecast, manifest) and has_anchor_note(warnings). Use them if another path ever runs on weather it did not fetch."
+  ],
+  "remaining_work": "None for this role. Open items: the two cross-role requests above, and R6 if the inline trim pause shows up on the user's Mac."
+}
