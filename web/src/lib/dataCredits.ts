@@ -1,7 +1,7 @@
 // Credits for the data an incident is built from (texts from README "Data sources, licenses and credits"). Built from
 // the bundle's own `data_sources` (so only sources actually used are credited) plus the weather source of the
 // selected forecast. Rendered as plain text with https links only (never HTML from a source).
-import type { DataSource } from '../api/types'
+import type { DataSource, ForecastDriver } from '../api/types'
 
 export interface DataCredit {
   id: string
@@ -39,6 +39,30 @@ export function weatherCredits(...sources: (string | null | undefined)[]): DataC
   return sources.some(isOpenMeteo) ? [OPEN_METEO_CREDIT] : []
 }
 
+/** Brief 7 (PLAN-7 §6.1, §7.7 M1): the licence lines of the weather models that drove a run
+ *  (`forecast.weather.drivers`) and have their own wording, i.e. ECMWF's (CC BY 4.0, from the registry: "© {year}
+ *  European Centre for Medium-Range Weather Forecasts (ECMWF). Source: www.ecmwf.int. …"). NOAA models need only the
+ *  Open-Meteo line, which stays wherever their values are shown. One line per distinct credit, in driver order. */
+export function driverCredits(drivers: readonly Pick<ForecastDriver, 'issuer' | 'credit' | 'credit_url'>[] | null | undefined): DataCredit[] {
+  const out: DataCredit[] = []
+  for (const d of drivers ?? []) {
+    if (!d?.credit || !isOwnLicence(d) || out.some((c) => c.text === d.credit)) continue
+    out.push({ id: out.length ? `ecmwf-${out.length}` : 'ecmwf', text: d.credit, href: d.credit_url })
+  }
+  return out
+}
+
+/** A model whose credit is its issuer's own licence line (ECMWF), not the Open-Meteo pass-through of NOAA data. */
+function isOwnLicence(d: Pick<ForecastDriver, 'issuer' | 'credit_url'>): boolean {
+  return /ecmwf/i.test(d.issuer) || /^https:\/\/(www\.)?ecmwf\.int\//i.test(d.credit_url ?? '')
+}
+
+/** The short form under a chart (the full line is in the Data sources note): "© 2026 ECMWF, CC BY 4.0, modified". */
+export function shortDriverCredit(c: DataCredit): DataCredit {
+  const year = /©\s*(\d{4})/.exec(c.text)?.[1]
+  return { ...c, text: /ECMWF/.test(c.text) ? `Weather: ©${year ? ` ${year}` : ''} ECMWF, CC BY 4.0, modified` : c.text }
+}
+
 /** Year of the Sentinel-2 scenes named in a source detail ("S2A_11SLT_20250102_0_L2A"), else the fallback. */
 function sentinelYear(detail: string, fallback: number | null): number | null {
   const m = /_(\d{4})\d{4}_\d+_L2A/.exec(detail)
@@ -58,6 +82,8 @@ export function bundleCredits(
     forecastWeatherSource?: string | null
     forecastModel?: { engine: string; version?: string | null } | null
     place?: { agencyNames: boolean } | null
+    /** Brief 7: the shown run's weather models (`forecast.weather.drivers`): ECMWF's licence line when one drove it. */
+    forecastDrivers?: readonly Pick<ForecastDriver, 'issuer' | 'credit' | 'credit_url'>[] | null
   } = {},
 ): DataCredit[] {
   const out = new Map<string, DataCredit>()
@@ -84,6 +110,8 @@ export function bundleCredits(
     else if (/weather/i.test(name) && isOpenMeteo(detail)) add(OPEN_METEO_CREDIT)
   }
   if (isOpenMeteo(opts.forecastWeatherSource)) add(OPEN_METEO_CREDIT)
+  // brief 7: ECMWF's own line next to the Open-Meteo one when an ECMWF model drove the shown run
+  for (const c of driverCredits(opts.forecastDrivers)) add(c)
   // the fire-spread engine of the shown forecast (README "Software"); synthetic fixtures (no real credit) get none
   const model = opts.forecastModel
   if (out.size > 0 && model && /^pyretechnics$/i.test(model.engine))

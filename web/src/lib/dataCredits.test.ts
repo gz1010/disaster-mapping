@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { bundleCredits, FIRMS_ACKNOWLEDGEMENT, isOpenMeteo, OPEN_METEO_CREDIT, safeHref, weatherCredits } from './dataCredits'
+import weatherModelsFixture from '../api/__fixtures__/models/weather-models.json'
+import { bundleCredits, driverCredits, FIRMS_ACKNOWLEDGEMENT, isOpenMeteo, OPEN_METEO_CREDIT, safeHref, shortDriverCredit, weatherCredits } from './dataCredits'
 
 // data_sources as written by the backend (2025 Eaton, 2026 Cooley live, fixture-demo), details shortened
 const EATON = [
@@ -121,5 +122,29 @@ describe('brief 5: flood credits', () => {
     const c = floodCredits(true)
     expect(c.map((x) => x.text)).toEqual(['Flood products: National Weather Service', 'River gauges: NOAA National Water Prediction Service (NWS)'])
     expect(c.every((x) => x.href?.startsWith('https://'))).toBe(true)
+  })
+})
+
+// brief 7 (PLAN-7 §6.1, §7.7 M1 and M4): ECMWF's licence line whenever an ECMWF model drove the shown run
+describe('driverCredits / bundleCredits with forecast drivers', () => {
+  const models = JSON.parse(JSON.stringify(weatherModelsFixture)) as { models: { id: string; issuer: string; credit: string; credit_url: string }[] }
+  const row = (id: string) => models.models.find((m) => m.id === id)!
+  it('gives ECMWF its own line (verbatim from the registry) and nothing for NOAA models', () => {
+    expect(driverCredits([row('gfs025')])).toEqual([])
+    expect(driverCredits(null)).toEqual([])
+    const aifs = driverCredits([row('ecmwf_aifs025')])
+    expect(aifs).toEqual([{ id: 'ecmwf', text: row('ecmwf_aifs025').credit, href: 'https://www.ecmwf.int/' }])
+    expect(aifs[0].text).toMatch(/^© \d{4} European Centre for Medium-Range Weather Forecasts \(ECMWF\)\. Source: www\.ecmwf\.int\./)
+    expect(aifs[0].text).toContain('CC BY 4.0')
+    // IFS and AIFS share ECMWF's wording: one line
+    expect(driverCredits([row('ecmwf_ifs025'), row('ecmwf_aifs025')])).toHaveLength(1)
+    expect(shortDriverCredit(aifs[0]).text).toMatch(/^Weather: © \d{4} ECMWF, CC BY 4\.0, modified$/)
+  })
+
+  it('adds the ECMWF line next to the Open-Meteo one in the Data sources note', () => {
+    const ids = bundleCredits(COOLEY, { forecastWeatherSource: 'open-meteo:ensemble:ecmwf_aifs025', forecastDrivers: [row('ecmwf_aifs025')] }).map((c) => c.id)
+    expect(ids).toContain('open-meteo')
+    expect(ids).toContain('ecmwf')
+    expect(bundleCredits(COOLEY, { forecastWeatherSource: 'open-meteo:gfs025', forecastDrivers: [row('gfs025')] }).map((c) => c.id)).not.toContain('ecmwf')
   })
 })

@@ -20,8 +20,8 @@ import { useWorkspace } from '../state/workspace'
 import { MenuItem, Popover } from './controls'
 import { useElementSize } from './hooks'
 import { useTimelineWindow } from './timelineModel'
-import { OpenMeteoCredit } from './DataCredits'
-import { isOpenMeteo } from '../lib/dataCredits'
+import { DriverCredits, OpenMeteoCredit } from './DataCredits'
+import { driverCredits, isOpenMeteo, type DataCredit } from '../lib/dataCredits'
 
 type Lin = ScaleLinear<number, number>
 const M = { l: 38, r: 10, t: 8, b: 17 }
@@ -63,6 +63,7 @@ function ChartCard({
   children,
   className,
   weatherCredit,
+  driverCredit,
 }: {
   title: string
   sub?: string
@@ -72,6 +73,8 @@ function ChartCard({
   className?: string
   /** The chart shows Open-Meteo weather or a forecast driven by it: the linked credit goes under it (CC BY 4.0). */
   weatherCredit?: boolean
+  /** Brief 7: the chart draws a run driven by an ECMWF model: ECMWF's line goes under it too (lib/dataCredits.ts). */
+  driverCredit?: readonly DataCredit[]
 }) {
   return (
     <section className={`chart ${className ?? ''}`}>
@@ -85,6 +88,7 @@ function ChartCard({
       </header>
       {children}
       {weatherCredit && <OpenMeteoCredit className="chart-credit" />}
+      {driverCredit && <DriverCredits credits={driverCredit} className="chart-credit" />}
     </section>
   )
 }
@@ -425,6 +429,7 @@ export function FireAreaChart() {
       title="Fire Area"
       sub="acres"
       weatherCredit={fcOn && isOpenMeteo(fc?.weather.source)}
+      driverCredit={fcOn ? driverCredits(fc?.weather.drivers) : undefined}
       legend={
         <>
           <LegendKey kind="line" color="var(--chart-observed)" label="Observed" short="Obs." />
@@ -545,6 +550,7 @@ export function RosChart() {
       title="Rate of Spread"
       sub="ch/hr"
       weatherCredit={(fc != null && isOpenMeteo(fc.weather.source)) || (potOn && isOpenMeteo(weather?.source))}
+      driverCredit={fc != null ? driverCredits(fc.weather.drivers) : undefined}
       legend={
         <>
           <LegendKey kind="line" color="var(--chart-observed)" label="Observed" short="Obs." />

@@ -1,0 +1,84 @@
+/* Brief 7 weather models (web-model-compare; PLAN-7 §5.5, §5.6, §6.2): the "In testing: not yet scored" tag, the
+   Forensic ensemble choice, the run lists' tags, "Do the weather models agree?", the official NWS fire-weather block
+   and the model fire-weather outlook. No new colours: the model amber (--chart-forecast / --m-forecast) and greys;
+   official blocks keep the app's official ink. Never green for anything of ours, no traffic lights. Every animation
+   stops under prefers-reduced-motion (none here runs by itself). Works in both workspaces: the map's tokens (--m-*)
+   with the Forensic theme's as fallbacks. */
+
+/* ------------------------------------------------------------------------------------------- the tag */
+.mdl-tag {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px dashed var(--m-forecast, #f5c060);
+  border-radius: 999px;
+  font: 500 10px / 16px var(--m-font-ui, var(--font-ui, system-ui));
+  letter-spacing: 0.02em;
+  color: var(--m-text-2b, #bdbdbd);
+  white-space: nowrap;
+  vertical-align: 1px;
+  text-transform: none;
+  cursor: help;
+}
+.mdl-tag:focus-visible {
+  outline: none;
+  box-shadow: var(--m-focus-ring, 0 0 0 2px #d0d0d0);
+}
+/* inside a button (the ensemble choice): text only, no focus of its own */
+.mdl-tag.mdl-tag-in-btn {
+  cursor: inherit;
+  font-size: 9.5px;
+  line-height: 14px;
+}
+
+/* ------------------------------------------------------------------------------------- Forensic ensemble choice */
+.mdl-ens {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+.mdl-ens .seg-btn {
+  gap: 6px;
+}
+.mdl-ens-row .seg-btn {
+  justify-content: flex-start;
+  padding: 0 8px;
+}
+.mdl-ens-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* the chosen model in testing: the tag keeps its grey on the accent */
+.mdl-ens .seg-btn[aria-checked='true'] .mdl-tag {
+  color: var(--accent-ink, #1a0a03);
+  border-color: currentColor;
+}
+.mdl-ens-note {
+  display: block;
+  margin-top: 2px;
+  line-height: 1.45;
+}
+
+/* ------------------------------------------------------------------------------------- run lists */
+.run .run-tagline {
+  display: block;
+  margin-top: 3px;
+}
+.mdl-run-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+}
+.mdl-credit {
+  margin-top: 6px;
+  line-height: 1.45;
+}
+.mdl-credit a {
+  color: inherit;
+  text-decoration: none;
+}
+.mdl-credit a:hover,
+.mdl-credit a:focus-visible {
+  text-decoration: underline;
+}

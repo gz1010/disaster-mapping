@@ -1,6 +1,12 @@
 // Analysis tab (SPEC 9.4): forecast runner (start = timeline time for historical, now for live; horizon 24/48/72 h;
 // ensemble Auto / GFS 31 / ECMWF 51 / Perturbed / None) with job progress, the run list, the selected run's p50 area
 // at +24/48/72 h with the p10–p90 range, the hindcast skill table and the disclaimer.
+// Brief 7 (web-model-compare, PLAN-7 §7.7, D14, D16): the ensemble choice reads the one web model table
+// (models/labels.ts) and offers ECMWF AIFS 51 (AI) on a row of its own with the tag "In testing: not yet scored"
+// (ui/models/EnsembleChoice.tsx); runs made with a model in testing (AIFS, or RRFS for the first hours) carry the tag in
+// the run list and the run details; the run details name the first hours' weather (anchor) and credit ECMWF when an
+// ECMWF model drove the run. Below the run controls: "Do the weather models agree?" (a closed disclosure), the official
+// NWS fire-weather block and the model outlook (ui/models/).
 import { AlertTriangle, CircleSlash, Flame, Info, Play } from 'lucide-react'
 import { useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
@@ -15,6 +21,14 @@ import { useNow } from './hooks'
 import { ENSEMBLE_LABEL, ENSEMBLE_SHORT } from './options'
 import { toast } from './toast'
 import { RegionAccuracy } from './RegionAccuracy'
+import { modelLabel } from '../models/labels'
+import { modelStatusTag, runStatusTag } from '../models/registry'
+import { isShadowAnchor } from '../models/status'
+import { driverCredits, safeHref } from '../lib/dataCredits'
+import { EnsembleChoice } from './models/EnsembleChoice'
+import { ensembleMembers, resolveEnsemble } from './models/ensembleOptions'
+import { TestingTag } from './models/TestingTag'
+import { ModelsSection } from './models/ModelsSection'
 
 const HORIZONS = [24, 48, 72]
 
@@ -38,6 +52,8 @@ export function AnalysisTab() {
       {forecast && <RunSummary manifest={manifest} forecast={forecast} />}
       {forecast?.skill && forecast.skill.length > 0 && <SkillTable skill={forecast.skill} />}
       <RegionAccuracy />
+      {/* brief 7: "Do the weather models agree?" (closed), the official NWS block, the model outlook (AIFS row off) */}
+      <ModelsSection where="forensic" />
       <Disclaimer />
     </div>
   )
@@ -68,15 +84,10 @@ function Runner({ manifest, job }: { manifest: IncidentManifest; job: JobStatus 
   const beforeIgnition = !live && manifest.ignition != null && startHour < manifest.ignition.t_ms
   const running = isRunning(job)
   const fcJob = job?.kind === 'forecast' ? job : null
-  const ensOptions = [
-    { value: 'auto' as const, label: 'Auto', tip: live ? 'Live: GFS 0.25° (31 members)' : 'Historical: perturbed HRRR (31 members)' },
-    { value: 'gfs025' as const, label: 'GFS 31', disabled: !live, tip: live ? 'GFS 0.25° ensemble, 31 members' : 'Open-Meteo ensembles cover only the last ~90 days' },
-    { value: 'ecmwf_ifs025' as const, label: 'ECMWF 51', disabled: !live, tip: live ? 'ECMWF IFS 0.25° ensemble, 51 members' : 'Open-Meteo ensembles cover only the last ~90 days' },
-    { value: 'perturbed' as const, label: 'Perturbed', tip: '31 members: AR(1) perturbations of wind, RH and temperature' },
-    { value: 'none' as const, label: 'None', tip: 'Single deterministic run' },
-  ]
-  const resolved: EnsembleKind = ensemble === 'auto' ? (live ? 'gfs025' : 'perturbed') : ensemble
-  const members = resolved === 'gfs025' ? 31 : resolved === 'ecmwf_ifs025' ? 51 : resolved === 'perturbed' ? 31 : 1
+  const resolved: EnsembleKind = resolveEnsemble(ensemble, live)
+  const members = ensembleMembers(resolved)
+  // a model in testing (AIFS): the tag and its description under the choice (D14: choosing it is the choice)
+  const testing = modelStatusTag(resolved)
   const run = async () => {
     const j = await useStore.getState().startForecast({ horizon_h: horizon, ensemble, ...(live ? {} : { start_ms: startMs }) })
     if (j) toast(`${live ? 'Forecast' : 'Hindcast'} queued · ${horizon} h · ${ENSEMBLE_SHORT[resolved]}`, 'info')
@@ -100,10 +111,12 @@ function Runner({ manifest, job }: { manifest: IncidentManifest; job: JobStatus 
         </div>
         <div className="runner-row runner-row-col">
           <span className="label">Ensemble</span>
-          <Segmented size="sm" className="seg-fill" value={ensemble} onChange={setEnsemble} ariaLabel="Weather ensemble" options={ensOptions} />
+          <EnsembleChoice value={ensemble} live={live} onChange={setEnsemble} />
           <span className="runner-ens muted">
             {ENSEMBLE_LABEL[resolved]} · <span className="mono">{members}</span> member{members > 1 ? 's' : ''}
           </span>
+          {/* the chosen option already carries the tag; its description in words under it */}
+          {testing && <span className="runner-ens muted mdl-ens-note">{modelLabel(resolved)?.optionTip}</span>}
         </div>
         <button type="button" className="btn btn-solid runner-go" disabled={running} onClick={() => void run()}>
           {running && fcJob ? <Spinner size={12} /> : <Play size={13} />}
@@ -172,6 +185,7 @@ function RunList({ manifest }: { manifest: IncidentManifest }) {
 function RunRow({ run, selected, now, originIgn }: { run: ForecastSummary; selected: boolean; now: number; originIgn: number | null }) {
   const tf = useTimeFormat()
   const ready = run.status === 'ready'
+  const tag = runStatusTag(run)
   return (
     <button
       type="button"
@@ -195,6 +209,15 @@ function RunRow({ run, selected, now, originIgn }: { run: ForecastSummary; selec
           {fmtAt(run.start_ms, tf)}
           {originIgn != null && <span className="muted"> · {fmtTPlus((run.start_ms - originIgn) / HOUR_MS)}</span>}
         </span>
+        {/* brief 7: a run made with a model in testing (AIFS, or RRFS for its first hours); inside the row's button,
+            so the tag is text with its tip, not a control of its own */}
+        {tag && (
+          <span className="run-tagline">
+            <span className="mdl-tag" data-tip={tag.tip}>
+              {tag.text}
+            </span>
+          </span>
+        )}
       </span>
       <span className={`chip ${run.status === 'ready' ? 'chip-ok' : run.status === 'running' ? 'chip-gold' : 'chip-danger'}`}>
         {run.status === 'running' && <Spinner size={8} />}
@@ -212,11 +235,20 @@ function RunSummary({ manifest, forecast }: { manifest: IncidentManifest; foreca
   const rows = leads.map((h) => ({ h, q: forecastAtLead(forecast, h) }))
   const maxHi = Math.max(1, ...rows.map((r) => r.q?.p90 ?? 0))
   const m = forecast.model
+  const w = forecast.weather
+  const tag = runStatusTag({ ensemble: w.ensemble, anchor: w.anchor })
+  const credits = driverCredits(w.drivers)
   return (
     <Section
       title={
         <>
           Selected run · <span className="mono run-id-inline">{forecast.run_id}</span> <span className="exp-tag">experimental</span>
+          {tag && (
+            <>
+              {' '}
+              <TestingTag tag={tag} />
+            </>
+          )}
         </>
       }
       aside={<span className="mono muted">{forecast.weather.members} members</span>}
@@ -257,9 +289,18 @@ function RunSummary({ manifest, forecast }: { manifest: IncidentManifest; foreca
         <dt>Start area</dt>
         <dd className="mono">{base != null ? fmtAcres(base) : '—'} <span className="muted">observed</span></dd>
         <dt>Weather</dt>
-        <dd className="ellipsis" data-tip={forecast.weather.source}>
-          {ENSEMBLE_LABEL[forecast.weather.ensemble]} <span className="muted mono">· {forecast.weather.source}</span>
+        <dd className="ellipsis" data-tip={w.source}>
+          {ENSEMBLE_LABEL[w.ensemble]} <span className="muted mono">· {w.source}</span>
         </dd>
+        {w.anchor_label && (
+          <>
+            <dt>First hours</dt>
+            <dd className="ellipsis" data-tip="The 3 km weather model the runs are shifted onto for their first hours">
+              {w.anchor_label}
+              {isShadowAnchor(w.anchor) && <span className="muted"> · in testing</span>}
+            </dd>
+          </>
+        )}
         <dt>Model</dt>
         <dd className="mono">
           {m.engine} {m.version} · {m.surface_lw_ratio_model}
@@ -288,6 +329,18 @@ function RunSummary({ manifest, forecast }: { manifest: IncidentManifest; foreca
         </ul>
       )}
       {manifest.mode === 'historical' && !forecast.skill?.length && <p className="muted small">No skill scores: the observed record ends before the first lead time.</p>}
+      {/* brief 7: the licence line of an ECMWF model that drove the run (CC BY 4.0, ECMWF's own wording) */}
+      {credits.map((c) => (
+        <p key={c.id} className="muted small mdl-credit">
+          {safeHref(c.href) ? (
+            <a href={safeHref(c.href)} target="_blank" rel="noreferrer noopener">
+              {c.text}
+            </a>
+          ) : (
+            c.text
+          )}
+        </p>
+      ))}
     </Section>
   )
 }

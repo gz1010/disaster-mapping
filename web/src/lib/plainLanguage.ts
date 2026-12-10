@@ -11,6 +11,7 @@ import type { Units } from '../state/workspace'
 import { CHAIN_M, FT_PER_M, MPH_PER_MS, cardinal, satelliteName } from './format'
 import { getTimeFormat } from '../state/timeZone'
 import { HOUR_MS, fmtAt, fmtRelative, zoneAbbr, type TimeFmt } from './time'
+import { modelLabel, sourceNameOfToken } from '../models/labels'
 
 export interface PlainValue {
   /** Primary everyday text, e.g. "0.4 mph". "—" when unknown. */
@@ -220,7 +221,9 @@ export function forecastLead(f: ForecastPeriodInput, tMs: number): string | null
 }
 
 /** Weather data source in words: "open-meteo:historical-forecast:gfs_hrrr" -> "Archived NOAA HRRR weather-model
- *  forecasts (via Open-Meteo)". Unknown strings come back unchanged. */
+ *  forecasts (via Open-Meteo)". The weather models' names come from the one web model table (models/labels.ts, brief 7
+ *  F10): "ncep_rrfs_conus" -> "NOAA RRFS", "ecmwf_aifs025" -> "ECMWF AIFS (AI model)". Tokens outside the table keep
+ *  the older rules (gfs*, ecmwf*, era5*, icon*). Unknown strings come back unchanged. */
 export function weatherSourceName(raw: string | null | undefined): string {
   if (!raw) return 'Weather model'
   const s = raw.trim()
@@ -232,7 +235,8 @@ export function weatherSourceName(raw: string | null | undefined): string {
     if (!models.includes(m)) models.push(m)
   }
   for (const t of tokens) {
-    if (t === 'gfs_hrrr' || t === 'hrrr' || t === 'ncep_hrrr_conus') add('NOAA HRRR')
+    const named = sourceNameOfToken(t)
+    if (named) add(named)
     else if (t.startsWith('gfs')) add('NOAA GFS')
     else if (t.startsWith('ecmwf')) add('ECMWF')
     else if (t.startsWith('era5')) add('ERA5 reanalysis')
@@ -243,13 +247,11 @@ export function weatherSourceName(raw: string | null | undefined): string {
   return `${archived ? 'Archived ' : ''}${list} ${archived ? 'weather-model forecasts' : 'weather model'} (via Open-Meteo)`
 }
 
-/** How the forecast ensemble was built, in words. */
+/** How the forecast ensemble was built, in words (the weather models' phrases are in models/labels.ts). */
 export function ensemblePhrase(ensemble: EnsembleKind, members: number): string {
+  const phrase = modelLabel(ensemble)?.phrase
+  if (phrase) return phrase(members)
   switch (ensemble) {
-    case 'gfs025':
-      return `${members} model runs, each driven by a different member of NOAA's GFS weather ensemble`
-    case 'ecmwf_ifs025':
-      return `${members} model runs, each driven by a different member of the ECMWF weather ensemble`
     case 'perturbed':
       return `${members} model runs with small random changes to wind, humidity and temperature`
     case 'none':

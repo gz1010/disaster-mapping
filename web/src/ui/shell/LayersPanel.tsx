@@ -12,6 +12,9 @@
 // Brief 7 (web-glossary-cards, PLAN-7 §6.5): each layer row has its "i" card (ui/layerinfo/) after the row, outside its
 // <label> (a click on it never toggles the layer), and the row's name has its glossary word dotted (a tip only: the
 // click stays the row's).
+// Brief 7 (web-model-compare, PLAN-7 §5.5): in the run list ("Forecast shown", Command only) a run made with a model in
+// testing (an ECMWF AIFS run, or a run whose first hours used NOAA RRFS) carries "In testing: not yet scored" in its
+// option, and the selected one shows the tag with its reason under the list (models/registry.ts runStatusTag).
 import { Box, RotateCcw, X } from 'lucide-react'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
@@ -35,6 +38,8 @@ import { useStore } from '../../state/store'
 import { DEFAULT_MAP_LAYERS, defaultBasemap, useWorkspace, type Basemap, type MapLayerKey, type Units } from '../../state/workspace'
 import { Segmented } from '../controls'
 import { ENSEMBLE_LABEL } from '../options'
+import { runStatusTag, tagReason } from '../../models/registry'
+import { TestingTag } from '../models/TestingTag'
 import { switchWorkspace } from './handoff'
 import { NARROW_QUERY, useDrawerFocus, useMediaQuery } from './hooks'
 import { OVERVIEW_LEGEND_IN_PANEL_QUERY } from '../public/overviewLayout'
@@ -197,6 +202,8 @@ function ForecastRunPicker() {
     useShallow((s) => ({ runs: s.manifest?.status === 'ready' ? s.manifest.forecasts : [], runId: s.forecastRunId, mode: s.manifest?.mode ?? s.mode })),
   )
   const ready = runs.filter((r) => r.status === 'ready')
+  const selected = ready.find((r) => r.run_id === runId)
+  const selectedTag = selected ? runStatusTag(selected) : null
   if (ready.length === 0)
     return (
       <p className="mw-set-note">
@@ -208,12 +215,20 @@ function ForecastRunPicker() {
     <>
       <select className="mw-select" aria-label="Forecast run shown on the map" value={runId ?? ''} onChange={(e) => void useStore.getState().selectForecast(e.target.value || null)}>
         <option value="">No forecast</option>
-        {ready.map((r) => (
-          <option key={r.run_id} value={r.run_id}>
-            Issued {fmtAt(r.issued_ms, tf, { zone: true })} · {r.horizon_h} h · {r.members} runs ({ENSEMBLE_LABEL[r.ensemble] ?? r.ensemble})
-          </option>
-        ))}
+        {ready.map((r) => {
+          const tag = runStatusTag(r)
+          return (
+            <option key={r.run_id} value={r.run_id}>
+              Issued {fmtAt(r.issued_ms, tf, { zone: true })} · {r.horizon_h} h · {r.members} runs ({ENSEMBLE_LABEL[r.ensemble] ?? r.ensemble}){tag ? ` · ${tag.text}` : ''}
+            </option>
+          )
+        })}
       </select>
+      {selectedTag && (
+        <p className="mw-set-note mdl-run-note">
+          <TestingTag tag={selectedTag} /> {tagReason(selectedTag)}
+        </p>
+      )}
       <p className="mw-set-note">The map shows where at least 10 %, 50 % or 90 % of the model runs had burned by the timeline time. It describes the model ensemble, not a certainty.</p>
     </>
   )

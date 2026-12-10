@@ -1,6 +1,7 @@
 // Shared option lists for menus and panels.
 import type { AircraftCategory, EnsembleKind } from '../api/types'
 import type { LatticeField, VisualStyle } from '../state/store'
+import { ENSEMBLE_MODELS, type ModelEnsembleId, type ModelLabel } from '../models/labels'
 
 export const STYLE_OPTIONS: { value: VisualStyle; label: string; desc: string }[] = [
   { value: 'hybrid', label: 'Hybrid', desc: 'Photographic terrain + golden data lattice over the fire' },
@@ -27,18 +28,24 @@ export const CATEGORY_LABEL: Record<AircraftCategory, string> = {
   unknown: 'Other traffic',
 }
 
+/** Labels of the run ensembles: the weather models' from the one web model table (models/labels.ts, brief 7 F9), plus
+ *  the two that are not weather models. */
 export const ENSEMBLE_LABEL: Record<EnsembleKind, string> = {
-  gfs025: 'GFS 0.25° ensemble',
-  ecmwf_ifs025: 'ECMWF IFS 0.25° ensemble',
-  ecmwf_aifs025: 'ECMWF AIFS 0.25° ensemble (AI)', // brief 7 (PLAN-7 6.2); web-model-compare moves these to models/labels.ts
+  ...ensembleRecord((m) => m.ensembleLabel ?? m.label),
   perturbed: 'Perturbed HRRR',
   none: 'Deterministic',
 }
 
+/** Short names of the run ensembles (run lists, toasts): the registry short labels, plus the two that are not weather
+ *  models. */
 export const ENSEMBLE_SHORT: Record<EnsembleKind, string> = {
-  gfs025: 'GFS',
-  ecmwf_ifs025: 'ECMWF',
-  ecmwf_aifs025: 'AIFS',
+  ...ensembleRecord((m) => m.short),
   perturbed: 'Perturbed',
   none: 'None',
+}
+
+/** One value per weather-model ensemble of the table (a registry ensemble the contract does not list yet is left out
+ *  by the type, and a contract id missing from the table fails labels.test.ts). */
+function ensembleRecord(f: (m: ModelLabel) => string): Record<ModelEnsembleId, string> {
+  return Object.fromEntries(ENSEMBLE_MODELS.map((m) => [m.id, f(m)])) as Record<ModelEnsembleId, string>
 }
