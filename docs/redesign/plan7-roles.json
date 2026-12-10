@@ -1,0 +1,587 @@
+{
+ "brief": "BRIEF-7 (fix first, free AI weather, a forecast record, a UI that explains itself), decisions 1-4",
+ "plan": "docs/redesign/PLAN-7.md",
+ "contract": "docs/redesign/CONTRACT.md section 18",
+ "planned": "2026-12-10 by the planner at b9001f2; revised by the plan reviser after docs/redesign/plan7-critique.md (PLAN-7 Appendix C, Critique log): store.ts unfrozen for web-foundations (default run), conftest.py to backend-ledger, web/src/api/ledger.ts moved to backend-ledger, web-data-health now depends on backend-ledger, background shadow runs dropped, hours re-estimated",
+ "notes": [
+  "At most 2 agents build, review or fix at once (4 CPUs). A free slot goes, in order, to (1) a pending fix, (2) a pending review, (3) the next role whose depends_on roles are built, reviewed and fixed, ties broken by 'order' (PLAN-7 8.1).",
+  "Any two roles with no dependency path between them have disjoint owns (PLAN-7 Appendix A); a path owned by two roles is handed over in depends_on order.",
+  "'owns' entries ending in /** are folders; test_ledger_*.py is a file pattern. A role also owns the existing tests of the files it edits, and its role_files."
+ ],
+ "roles": [
+  {
+   "id": "backend-foundations",
+   "order": 1,
+   "title": "P0 backend: registry, anchor fallback, secrets table, cache cap, contract triple",
+   "package": "P0 backend",
+   "depends_on": [],
+   "hours": 7.5,
+   "est_range_hours": [
+    6,
+    9.5
+   ],
+   "ports": {
+    "api": 8722,
+    "vite": 5202
+   },
+   "owns": [
+    "backend/fire3d/weather/__init__.py",
+    "backend/fire3d/weather/registry.py",
+    "backend/fire3d/weather/copy.py",
+    "backend/fire3d/sources/weather.py",
+    "backend/fire3d/build/weather_bundle.py",
+    "backend/fire3d/spread/ensemble.py",
+    "backend/fire3d/spread/validate.py",
+    "backend/fire3d/types.py",
+    "backend/fire3d/cli.py",
+    "backend/fire3d/config.py",
+    "backend/fire3d/http.py",
+    "backend/fire3d/contracts.py",
+    "backend/fire3d/api/app.py",
+    "backend/fire3d/api/weather_models.py",
+    "backend/fire3d/api/ledger.py",
+    "SPEC.md",
+    "docs/validation.md",
+    "web/src/api/types.ts",
+    "web/src/api/modelTypes.ts",
+    "web/src/ui/options.ts",
+    "backend/tests/test_weather_registry.py",
+    "backend/tests/test_model_contracts.py",
+    "backend/tests/test_secrets_table.py",
+    "backend/tests/test_cache_cap.py",
+    "backend/tests/test_weather_source.py",
+    "backend/tests/test_weather_bundle.py",
+    "backend/tests/test_spread_ensemble.py",
+    "backend/tests/test_config.py",
+    "backend/tests/test_http.py",
+    "backend/tests/test_contracts.py",
+    "backend/tests/test_endpoint_contracts.py",
+    "backend/tests/test_api.py",
+    "backend/tests/test_spread_validate.py",
+    "backend/tests/data/weather7/**"
+   ],
+   "summary": "M1 the whole brief-7 contract (PLAN-7 section 4, incl. ForecastSummary.anchor, LedgerMode, Scorecard.historical_runs, LedgerTotals.warn, CompareThresholds.sample_hours_utc) in contracts.py, modelTypes.ts (+ types.ts), SPEC 5.5 and 6 rows and the SPEC 34-35 WeatherNext sentence, the options.ts AIFS entries, test_model_contracts.py (also the three changed fire types), all config names, two empty routers mounted; M2 weather/registry.py with six allowed rows and no WeatherNext row (fake not-allowed row tested in memory), every model list reads it, drivers/anchor in forecast.json and in the run summary (anchor never None), exact model-id grep; M3 HRRR -> RRFS -> GFS anchor fallback incl. the 4xx retry with gfs_seamless, recorded-sample and fake-transport tests, validation note, one optional NAM live check; M4 secrets table and the download-cache cap over http/opera/sentinel/extras-sentinel2 with cache status per subfolder.",
+   "screenshots": [],
+   "role_files": [
+    "docs/redesign/contract7/backend-foundations.md",
+    "docs/redesign/reports/brief7-backend-foundations.json",
+    "docs/redesign/progress/brief7-backend-foundations.md",
+    "docs/redesign/shots-7/backend-foundations/**"
+   ],
+   "review": {
+    "est_hours": 0.5
+   },
+   "fix": {
+    "est_hours": 0.75
+   }
+  },
+  {
+   "id": "web-foundations",
+   "order": 2,
+   "title": "P0 web: hazard table, ?page=, AppMenu and slots, default run",
+   "package": "P0 web",
+   "depends_on": [],
+   "hours": 4,
+   "est_range_hours": [
+    3.25,
+    5
+   ],
+   "ports": {
+    "api": 8723,
+    "vite": 5203
+   },
+   "owns": [
+    "web/src/hazards/**",
+    "web/src/map/mapModules.ts",
+    "web/src/map/mapModules.test.ts",
+    "web/src/state/page.ts",
+    "web/src/state/page.test.ts",
+    "web/src/ui/page/**",
+    "web/src/ui/menu/AppMenu.tsx",
+    "web/src/ui/menu/AppMenu.test.ts",
+    "web/src/ui/menu/appMenuState.ts",
+    "web/src/ui/menu/appMenuState.test.ts",
+    "web/src/models/status.ts",
+    "web/src/models/status.test.ts",
+    "web/src/styles/page.css",
+    "web/src/styles/appmenu.css",
+    "web/src/ui/menu/ShareItem.tsx",
+    "web/src/ui/menu/GlossaryItem.tsx",
+    "web/src/ui/menu/ScorecardItem.tsx",
+    "web/src/ui/menu/DataHealthItem.tsx",
+    "web/src/ui/share/SharedViewBanner.tsx",
+    "web/src/ui/share/ExactViewSync.tsx",
+    "web/src/ui/health/DataHealthPanel.tsx",
+    "web/src/ui/scorecard/ScorecardPage.tsx",
+    "web/src/ui/glossary/GlossaryPage.tsx",
+    "web/src/state/store.ts",
+    "web/src/state/store.test.ts",
+    "web/src/App.tsx",
+    "web/src/extras/client.ts",
+    "web/src/location/CoordinateStrip.tsx",
+    "web/src/location/LocationCard.tsx",
+    "web/src/location/SearchBox.tsx",
+    "web/src/map/LeaderLabels.tsx",
+    "web/src/map/MapAttribution.tsx",
+    "web/src/map/MapControls.tsx",
+    "web/src/map/floodController.ts",
+    "web/src/map/mapController.ts",
+    "web/src/official/runtime.ts",
+    "web/src/state/flood.ts",
+    "web/src/state/floodNav.ts",
+    "web/src/state/history.ts",
+    "web/src/state/runtime.ts",
+    "web/src/state/selectors.ts",
+    "web/src/state/workspace.ts",
+    "web/src/ui/public/HazardSwitch.tsx",
+    "web/src/ui/shell/ForensicWorkspace.tsx",
+    "web/src/ui/shell/LayersPanel.tsx",
+    "web/src/ui/shell/OverviewChrome.tsx",
+    "web/src/ui/shell/handoff.ts",
+    "web/src/ui/shell/views.ts",
+    "web/src/ui/shell/PublicFireChrome.tsx",
+    "web/src/ui/shell/CommandFireChrome.tsx",
+    "web/src/ui/shell/PublicFloodChrome.tsx",
+    "web/src/ui/shell/CommandFloodChrome.tsx",
+    "web/src/ui/Header.tsx",
+    "web/src/ui/forensic-flood/FloodHeader.tsx"
+   ],
+   "owns_note": "plus the existing tests of the edited files",
+   "summary": "M1 hazards/table.ts and openEvent.ts replace the 34 two-way hazard checks (exact grep of PLAN-7 5.1 leaves only the 8 non-hazard lines and SceneOverlays.tsx 187), map click order, fake third hazard test; models/status.ts (shadow ids, isShadowRun, TAG_TEXT, defaultRunOf) and the one store.ts change so the default run is never a shadow run (a job's own result still opens); M2 ?page= with PageHost through a portal on document.body, inert app root, focus/Tab/Esc tests; M3 AppMenu in every chrome and both Forensic headers, slot stubs incl. ExactViewSync mounted in App.tsx.",
+   "screenshots": [
+    "appmenu-command-desktop.png",
+    "appmenu-public-phone.png",
+    "page-stub-phone.png"
+   ],
+   "role_files": [
+    "docs/redesign/contract7/web-foundations.md",
+    "docs/redesign/reports/brief7-web-foundations.json",
+    "docs/redesign/progress/brief7-web-foundations.md",
+    "docs/redesign/shots-7/web-foundations/**"
+   ],
+   "review": {
+    "est_hours": 0.5
+   },
+   "fix": {
+    "est_hours": 0.75
+   }
+  },
+  {
+   "id": "backend-ai-weather",
+   "order": 3,
+   "title": "P1 backend: AIFS ensemble, model comparison and outlook routes",
+   "package": "P1 backend",
+   "depends_on": [
+    "backend-foundations"
+   ],
+   "hours": 5.5,
+   "est_range_hours": [
+    4.5,
+    7
+   ],
+   "ports": {
+    "api": 8724,
+    "vite": 5204
+   },
+   "owns": [
+    "backend/fire3d/weather/**",
+    "backend/fire3d/api/weather_models.py",
+    "backend/fire3d/sources/weather.py",
+    "backend/fire3d/build/weather_bundle.py",
+    "backend/fire3d/spread/ensemble.py",
+    "backend/fire3d/types.py",
+    "backend/fire3d/config.py",
+    "backend/fire3d/contracts.py",
+    "SPEC.md",
+    "web/src/api/types.ts",
+    "web/src/api/modelTypes.ts",
+    "web/src/api/__fixtures__/models/**",
+    "backend/scripts/make_fixture.py",
+    "backend/tests/test_weather_compare.py",
+    "backend/tests/test_weather_outlook.py",
+    "backend/tests/test_weather_models_api.py",
+    "backend/tests/test_aifs_ensemble.py",
+    "backend/tests/test_model_fixtures.py",
+    "backend/tests/test_spread_ensemble.py",
+    "backend/tests/test_floods_fixture.py",
+    "backend/tests/test_serve_fixture.py",
+    "backend/tests/data/weather7/**"
+   ],
+   "summary": "M1 AIFS end to end through the registry (recorded sample, 51 members, no gusts), the no-past-hours test and ENSEMBLE_PAST_HELD, timed 51-member run against the 240 s budget, AIFS_NOTE, ECMWF credit checked on ECMWF's page with {year}; M2 GET /api/weather-models (allowed rows only), weather/compare.py and GET model-compare with day values only at 00/06/12/18 UTC (3 h vs 6 h test), fixture synthetic answers, 4 requests (+RRFS only when HRRR is empty), example answers in web/src/api/__fixtures__/models/ checked by test_model_fixtures.py; M3 outlook route (15 % and 6.7056 m/s boundary, DST days); M4 cut line: burned_count_24h/48h layers and the fixture.",
+   "screenshots": [],
+   "role_files": [
+    "docs/redesign/contract7/backend-ai-weather.md",
+    "docs/redesign/reports/brief7-backend-ai-weather.json",
+    "docs/redesign/progress/brief7-backend-ai-weather.md",
+    "docs/redesign/shots-7/backend-ai-weather/**"
+   ],
+   "review": {
+    "est_hours": 0.5
+   },
+   "fix": {
+    "est_hours": 0.75
+   }
+  },
+  {
+   "id": "web-glossary-cards",
+   "order": 4,
+   "title": "P4 G2: glossary page, dotted terms, layer 'i' cards",
+   "package": "P4 G2",
+   "depends_on": [
+    "web-foundations"
+   ],
+   "hours": 5,
+   "est_range_hours": [
+    4,
+    6
+   ],
+   "ports": {
+    "api": 8729,
+    "vite": 5209
+   },
+   "owns": [
+    "web/src/ui/glossary/**",
+    "web/src/ui/layerinfo/**",
+    "web/src/ui/menu/GlossaryItem.tsx",
+    "web/src/map/MapLegend.tsx",
+    "web/src/map/FloodLegend.tsx",
+    "web/src/ui/shell/LayersPanel.tsx",
+    "web/src/ui/shell/FloodLayersPanel.tsx",
+    "web/src/ui/LayersTab.tsx",
+    "web/src/ui/forensic-flood/FloodLayersTab.tsx",
+    "web/src/ui/public/FireKey.tsx",
+    "web/src/ui/public/FloodKey.tsx",
+    "web/src/styles/glossary.css",
+    "web/src/styles/layerinfo.css"
+   ],
+   "owns_note": "plus the existing tests of the edited files",
+   "summary": "M1 the 65 glossary terms with a views field (six model-only terms hidden under preset=public), NWS glossary quotes for Red Flag Warning and Fire Weather Watch, 'Terms differ by state' on the evacuation terms, the flood-only NWS product term, page with search and term= scrolling, menu item, official links checked once, the Public glossary test; M2 'i' layer cards on every legend and layer row, dotted terms in the places PLAN-7 6.5 gives this role; M3 phones, reduced motion, keyboard, wording guards.",
+   "screenshots": [
+    "glossary-desktop.png",
+    "glossary-phone.png",
+    "glossary-public-desktop.png",
+    "layer-card-command.png",
+    "layer-card-public-flood-phone.png",
+    "layer-card-forensic.png"
+   ],
+   "role_files": [
+    "docs/redesign/contract7/web-glossary-cards.md",
+    "docs/redesign/reports/brief7-web-glossary-cards.json",
+    "docs/redesign/progress/brief7-web-glossary-cards.md",
+    "docs/redesign/shots-7/web-glossary-cards/**"
+   ],
+   "review": {
+    "est_hours": 0.5
+   },
+   "fix": {
+    "est_hours": 0.75
+   }
+  },
+  {
+   "id": "web-odds-links",
+   "order": 5,
+   "title": "P4 A1 + E2: odds dots and exact-view links",
+   "package": "P4 A1 + E2 link",
+   "depends_on": [
+    "web-foundations"
+   ],
+   "hours": 4.5,
+   "est_range_hours": [
+    3.5,
+    5.5
+   ],
+   "ports": {
+    "api": 8728,
+    "vite": 5208
+   },
+   "owns": [
+    "web/src/ui/odds/**",
+    "web/src/share/**",
+    "web/src/ui/share/**",
+    "web/src/ui/menu/ShareItem.tsx",
+    "web/src/location/CommandReadout.tsx",
+    "web/src/location/describe.ts",
+    "web/src/location/locationCheck.ts",
+    "web/src/location/types.ts",
+    "web/src/location/useLocationCheck.ts",
+    "web/src/scene/overlays/SceneOverlays.tsx",
+    "web/src/scene/probe/ProbeDriver.tsx",
+    "web/src/scene/sceneStore.ts",
+    "web/src/state/runtime.ts",
+    "web/src/state/workspace.ts",
+    "web/src/state/history.ts",
+    "web/src/ui/Menus.tsx",
+    "web/src/ui/forensic-flood/FloodHeader.tsx",
+    "web/src/styles/odds.css",
+    "web/src/styles/share.css"
+   ],
+   "owns_note": "plus the existing tests of the edited files",
+   "summary": "M1 OddsDots in Command's readout and Forensic's hover (exact counts only; stops +24/+48 h only with count layers, unit-tested with synthetic layers), the 'In testing' tag on the readout's run line from models/status.ts, SceneOverlays.tsx 187 to useOpenEvent(); M2 exact-view links (build/parse/apply through ExactViewSync; privacy rule; banner; RUN_GONE/STEP_GONE; fstep in cursor ms; never run= from Public); M3 phones, reduced motion, lint at 55.",
+   "screenshots": [
+    "odds-command-desktop.png",
+    "odds-command-phone.png",
+    "odds-forensic-hover.png",
+    "shared-banner-command.png",
+    "shared-banner-flood-phone.png"
+   ],
+   "role_files": [
+    "docs/redesign/contract7/web-odds-links.md",
+    "docs/redesign/reports/brief7-web-odds-links.json",
+    "docs/redesign/progress/brief7-web-odds-links.md",
+    "docs/redesign/shots-7/web-odds-links/**"
+   ],
+   "review": {
+    "est_hours": 0.5
+   },
+   "fix": {
+    "est_hours": 0.75
+   }
+  },
+  {
+   "id": "backend-ledger",
+   "order": 6,
+   "title": "small P2 backend: forecast ledger, hooks, live-loop shadow rule, scorecard, ledger web client",
+   "package": "small P2 backend",
+   "depends_on": [
+    "backend-ai-weather"
+   ],
+   "hours": 7,
+   "est_range_hours": [
+    5.5,
+    8.5
+   ],
+   "ports": {
+    "api": 8726,
+    "vite": 5206
+   },
+   "owns": [
+    "backend/fire3d/ledger/**",
+    "backend/fire3d/api/ledger.py",
+    "backend/fire3d/api/live.py",
+    "backend/fire3d/floods/live.py",
+    "backend/fire3d/floods/build.py",
+    "backend/fire3d/spread/ensemble.py",
+    "backend/fire3d/weather/compare.py",
+    "backend/fire3d/cli.py",
+    "backend/fire3d/config.py",
+    "backend/fire3d/contracts.py",
+    "SPEC.md",
+    "web/src/api/types.ts",
+    "web/src/api/modelTypes.ts",
+    "web/src/api/ledger.ts",
+    "web/src/api/__fixtures__/ledger/**",
+    "backend/scripts/validate_us_fires.py",
+    "backend/fire3d/spread/validate.py",
+    "backend/tests/conftest.py",
+    "backend/tests/test_ledger_*.py",
+    "backend/tests/test_scorecard.py",
+    "backend/tests/test_live_housekeeping.py",
+    "backend/tests/test_floods_live.py",
+    "backend/tests/test_floods_build.py"
+   ],
+   "summary": "M1 ledger store (SQLite WAL + timeout, compact payloads, mode live/historical, model_status = lowest status, config read at call time) and the guarded fire hook, conftest autouse LEDGER_DIR fixture and tmp_data_dir patch with test_ledger_isolation.py, size measurement; M2 live loop ignores shadow runs (_newest_forecast, needs_forecast, prune keeps 4 non-shadow + 2 shadow), prune records first, flood gauge / NWM / weather_at_fire hooks; M3 cap with 80 % warning, thinning, removal by provider (cut line); M4 promotions.jsonl and model cards for allowed models, GET /api/scorecard (live counts only, historical_runs), /api/ledger (+mode filter), /api/ledger/{id}, web/src/api/ledger.ts and example answers in web/src/api/__fixtures__/ledger/ checked by test_ledger_fixtures.py. No background shadow runs.",
+   "screenshots": [],
+   "role_files": [
+    "docs/redesign/contract7/backend-ledger.md",
+    "docs/redesign/reports/brief7-backend-ledger.json",
+    "docs/redesign/progress/brief7-backend-ledger.md",
+    "docs/redesign/shots-7/backend-ledger/**"
+   ],
+   "review": {
+    "est_hours": 0.5
+   },
+   "fix": {
+    "est_hours": 0.75
+   }
+  },
+  {
+   "id": "web-model-compare",
+   "order": 7,
+   "title": "P1 web: AIFS choice, one web model table, comparison panel, official block and outlook",
+   "package": "P1 web",
+   "depends_on": [
+    "web-foundations",
+    "backend-ai-weather",
+    "web-glossary-cards"
+   ],
+   "hours": 5.5,
+   "est_range_hours": [
+    4.5,
+    7
+   ],
+   "ports": {
+    "api": 8725,
+    "vite": 5205
+   },
+   "owns": [
+    "web/src/models/**",
+    "web/src/api/models.ts",
+    "web/src/state/modelCompare.ts",
+    "web/src/ui/models/**",
+    "web/src/ui/AnalysisTab.tsx",
+    "web/src/ui/options.ts",
+    "web/src/lib/plainLanguage.ts",
+    "web/src/lib/dataCredits.ts",
+    "web/src/ui/DataCredits.tsx",
+    "web/src/ui/Charts.tsx",
+    "web/src/ui/shell/AnalysisDrawer.tsx",
+    "web/src/ui/shell/LayersPanel.tsx",
+    "web/src/styles/models.css"
+   ],
+   "owns_note": "plus the existing tests of the edited files; models/status.ts by handover (the two id lists only)",
+   "summary": "M1 models/labels.ts as the one web model table read by options.ts, the AnalysisTab select and plainLanguage (ensemblePhrase, weatherSourceName with NOAA RRFS and 'ECMWF AIFS (AI model)'), labels.test.ts against __fixtures__/models/weather-models.json, the AIFS option with the tag, the tag on AIFS and RRFS-anchored runs in both run lists, ECMWF credits; M2 'Do the weather models agree?' as a closed disclosure with the tag line in Command and Forensic; M3 official NWS block then the model outlook with the AIFS row behind a switch (off) and the 6-hour legend line; M4 phones, reduced motion, Public guard test incl. an AIFS-newest manifest, credits test.",
+   "screenshots": [
+    "compare-command-closed.png",
+    "compare-command-desktop.png",
+    "compare-command-phone.png",
+    "compare-forensic.png",
+    "outlook-command-desktop.png",
+    "outlook-aifs-on.png",
+    "aifs-selector-forensic.png",
+    "public-fire-no-ai.png"
+   ],
+   "role_files": [
+    "docs/redesign/contract7/web-model-compare.md",
+    "docs/redesign/reports/brief7-web-model-compare.json",
+    "docs/redesign/progress/brief7-web-model-compare.md",
+    "docs/redesign/shots-7/web-model-compare/**"
+   ],
+   "review": {
+    "est_hours": 0.5
+   },
+   "fix": {
+    "est_hours": 0.75
+   }
+  },
+  {
+   "id": "web-data-health",
+   "order": 8,
+   "title": "P4 I1: data-health panel and the Source tab",
+   "package": "P4 I1",
+   "depends_on": [
+    "web-glossary-cards",
+    "backend-ledger"
+   ],
+   "hours": 4.5,
+   "est_range_hours": [
+    3.5,
+    5.5
+   ],
+   "ports": {
+    "api": 8730,
+    "vite": 5210
+   },
+   "owns": [
+    "web/src/ui/health/**",
+    "web/src/ui/menu/DataHealthItem.tsx",
+    "web/src/ui/layerinfo/**",
+    "web/src/styles/health.css"
+   ],
+   "summary": "M1 health model with the rows and columns of PLAN-7 6.6 (live and flood loops, dataStatus.ts rows, officialRows, flood layer_status, extras sources), state words, Model rows hidden in Public, pure tests from example answers; M2 panel (right sheet / bottom sheet); M3 Source tab on every layer card with the model receipt (drivers, anchor, tag) and the ledger record link through backend-ledger's getLedgerRecord in Command and Forensic.",
+   "screenshots": [
+    "health-command-desktop.png",
+    "health-public-phone.png",
+    "source-tab-forecast-command.png",
+    "source-tab-satellite-flood.png"
+   ],
+   "role_files": [
+    "docs/redesign/contract7/web-data-health.md",
+    "docs/redesign/reports/brief7-web-data-health.json",
+    "docs/redesign/progress/brief7-web-data-health.md",
+    "docs/redesign/shots-7/web-data-health/**"
+   ],
+   "review": {
+    "est_hours": 0.5
+   },
+   "fix": {
+    "est_hours": 0.75
+   }
+  },
+  {
+   "id": "web-scorecard",
+   "order": 9,
+   "title": "small P2 web: the one-page Scorecard and model cards",
+   "package": "small P2 web",
+   "depends_on": [
+    "web-foundations",
+    "backend-ledger"
+   ],
+   "hours": 2.5,
+   "est_range_hours": [
+    2,
+    3.5
+   ],
+   "ports": {
+    "api": 8727,
+    "vite": 5207
+   },
+   "owns": [
+    "web/src/ui/scorecard/**",
+    "web/src/state/scorecard.ts",
+    "web/src/ui/menu/ScorecardItem.tsx",
+    "web/src/ui/RegionAccuracy.tsx",
+    "web/src/ui/RegionAccuracy.test.ts",
+    "web/src/styles/scorecard.css"
+   ],
+   "summary": "M1 one page with no tabs: back-test table (area error words per N3), the live block (mode live only), the back-tests line, the separate official block, weather line, rules line, ledger line with the 80 % warning, preset=public hides shadow rows; M2 model cards (row or ?page=scorecard&model=) with history; M3 phones, reduced motion, links from the menu and RegionAccuracy (not in Public), empty-state tests from __fixtures__/ledger/.",
+   "screenshots": [
+    "scorecard-desktop.png",
+    "scorecard-phone.png",
+    "model-card-aifs.png"
+   ],
+   "role_files": [
+    "docs/redesign/contract7/web-scorecard.md",
+    "docs/redesign/reports/brief7-web-scorecard.json",
+    "docs/redesign/progress/brief7-web-scorecard.md",
+    "docs/redesign/shots-7/web-scorecard/**"
+   ],
+   "review": {
+    "est_hours": 0.5
+   },
+   "fix": {
+    "est_hours": 0.75
+   }
+  }
+ ],
+ "review_ports": [
+  {
+   "api": 8731,
+   "vite": 5211
+  },
+  {
+   "api": 8732,
+   "vite": 5212
+  }
+ ],
+ "integration_ports": {
+  "api": 8733,
+  "vite": 5213
+ },
+ "schedule": {
+  "rule": "PLAN-7 8.1",
+  "simulated_plan_hours": [
+   "slot A: backend-foundations 0:00-7:30, review+fix to 8:45; backend-ai-weather 8:45-14:15, to 15:30; backend-ledger 15:30-22:30, to 23:45; web-data-health 23:45-28:15, to 29:30",
+   "slot B: web-foundations 0:00-4:00, to 5:15; web-glossary-cards 5:15-10:15, to 11:30; web-odds-links 11:30-16:00, to 17:15; web-model-compare 17:15-22:45, to 24:00; web-scorecard 24:00-26:30, to 27:45",
+   "integration and final check about 2.5 h: about 32 plan hours"
+  ],
+  "wall_clock_estimate": "plan hours x about 0.5: most likely about 16 h after the build starts (start about 18:00 UTC Dec 10 -> about 10:00 UTC Dec 11); range about 07:00-21:00 UTC Dec 11"
+ },
+ "shared_frozen": [
+  "CLAUDE.md",
+  "README.md",
+  "docs/redesign/CONTRACT.md",
+  "docs/redesign/BRIEF-7.md",
+  "docs/redesign/PLAN-7.md",
+  "docs/redesign/plan7-roles.json",
+  "docs/redesign/ROADMAP-7.md",
+  "docs/redesign/audit-7/**",
+  "web/package.json",
+  "web/package-lock.json",
+  "backend/pyproject.toml",
+  "backend/uv.lock",
+  "web/src/api/client.ts",
+  "backend/fire3d/build/pipeline.py",
+  "web/src/ui/shell/dataStatus.ts",
+  "web/index.html"
+ ]
+}
