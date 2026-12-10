@@ -15,6 +15,7 @@
 import { useEffect } from 'react'
 import { create } from 'zustand'
 import type { IncidentManifest, IncidentSummary } from '../api/types'
+import { DEFAULT_HAZARD, eventOf, HAZARDS, hazardDef, parseHazard } from '../hazards/table'
 import { useMapRuntime } from '../map/mapStore'
 import { readZoomDimming, writeZoomDimming } from '../map/zoomDimming'
 import type { OverviewFilter } from './overview'
@@ -257,11 +258,13 @@ export function parseWorkspaceParams(search: string): WorkspaceUrlParams {
   let selection: { lat: number; lon: number } | null = null
   const sp = q.get('sel')?.split(',').map(Number)
   if (sp && sp.length === 2 && validLat(sp[0]) && validLon(sp[1])) selection = { lat: sp[0], lon: sp[1] }
-  const hazard = pick(q.get('hazard'), ['fire', 'flood'] as const) ?? (q.get('flood') && !q.get('incident') ? 'flood' : null)
+  // ?hazard=<id>, else the hazard of the linked event (a link with both ?incident= and ?flood= opens the fire, CONTRACT
+  // §16.1); the default hazard (fires) stays null, "not given"
+  const linked = eventOf(Object.fromEntries(HAZARDS.map((h) => [h.id, q.get(h.eventParam)])))
+  const hazard = parseHazard(q.get('hazard')) ?? (linked && linked.hazard !== DEFAULT_HAZARD ? linked.hazard : null)
   return {
     workspace: pick(q.get('ws'), ['map', 'forensic'] as const),
-    // a link with both ?incident= and ?flood= opens the fire (CONTRACT §16.1)
-    hazard: q.get('incident') && hazard === 'flood' && !q.get('hazard') ? null : hazard,
+    hazard,
     preset: pick(q.get('preset'), ['public', 'command'] as const),
     perspective: pick(q.get('persp'), ['2d', '3d'] as const),
     basemap: pick(q.get('basemap'), ['dark', 'roads', 'aerial'] as const),
@@ -281,7 +284,8 @@ export function writeWorkspaceParams(
 ): URL {
   const p = url.searchParams
   p.set('ws', s.workspace)
-  if (s.hazard === 'flood') p.set('hazard', 'flood')
+  const hazardParam = s.hazard ? hazardDef(s.hazard).hazardParam : null
+  if (hazardParam) p.set('hazard', hazardParam)
   else p.delete('hazard')
   if (s.preset !== 'public') p.set('preset', s.preset)
   else p.delete('preset')
@@ -321,7 +325,7 @@ export function incidentFlyTo(summary: Pick<IncidentSummary, 'lat' | 'lon'> | nu
 // ------------------------------------------------------------------------------------------------- store
 export const useWorkspace = create<WorkspaceState>()((set, get) => ({
   workspace: initialUrl.workspace ?? 'map',
-  hazard: initialUrl.hazard ?? 'fire',
+  hazard: initialUrl.hazard ?? DEFAULT_HAZARD,
   preset: initialUrl.preset ?? 'public',
   perspective: initialUrl.perspective ?? '2d',
   basemap: effectiveBasemap({ basemapPick: initialUrl.basemap, preset: initialUrl.preset ?? 'public' }),

@@ -9,6 +9,8 @@
 import { useLayoutEffect, useMemo, useState } from 'react'
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
+import { eventOf, shownHazard } from '../hazards/openEvent'
+import { byHazard, type Hazard } from '../hazards/table'
 import { useFlood } from '../state/flood'
 import { nowMarkerMs, useStore } from '../state/store'
 import { isDemoBundle, useWorkspace } from '../state/workspace'
@@ -167,9 +169,10 @@ export function useOfficialSync(): void {
   })
 }
 
-/** Brief 5: the map lists fires and no flood is open (fire weather may be fetched and shown). */
-export function fireMode(hazard: 'fire' | 'flood', floodId: string | null): boolean {
-  return hazard === 'fire' && floodId == null
+/** Brief 5: the map lists fires and no flood is open (fire weather may be fetched and shown). Brief 7: the hazard shown
+ *  (the open flood's, else the listed one) decides, through a per-hazard lookup. */
+export function fireMode(hazard: Hazard, floodId: string | null): boolean {
+  return byHazard(shownHazard(eventOf({ flood: floodId }), hazard), { fire: true, flood: false })
 }
 
 function useFireOverview(): boolean {

@@ -11,6 +11,7 @@
 // machine). A fire focused or left by zooming (brief 2 decision 10) changes neither. The popover never covers the
 // location card (searchUi.ts). Phones: focusing the box closes open sheets, and a pick blurs the input. "/" focuses
 // the box.
+import { hazardActive } from '../hazards/openEvent'
 import { Building2, Flame, Hash, LoaderCircle, MapPin, Search, X } from 'lucide-react'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { IncidentSummary } from '../api/types'
@@ -313,7 +314,7 @@ export function SearchBox({ variant = 'panel' }: { variant?: SearchBoxVariant } 
    *  else goes on to the place search. */
   const openFloodByName = (): boolean => {
     const fl = useFlood.getState()
-    if (useWorkspace.getState().hazard !== 'flood' && fl.floodId == null) return false
+    if (!hazardActive('flood')) return false
     if (parseLatLonDetailed(text.trim())) return false
     const pool = Object.values(fl.lists).flatMap((slot) => slot.response?.floods ?? [])
     const hits = searchFloods(text, pool)

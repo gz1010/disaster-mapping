@@ -4,11 +4,11 @@
 // for opening and leaving fires are written by state/history.ts.
 import { useEffect } from 'react'
 import type { Mode } from '../api/types'
+import { useHazardActive } from '../hazards/openEvent'
 import { useFlood } from './flood'
 import { getSlot } from './floodCatalog'
 import { popoverOpen, rotationKey, runRotationKey } from './rotation'
 import { defaultTimeFor, getTimeBounds, useStore } from './store'
-import { useWorkspace } from './workspace'
 
 const HOUR = 3_600_000
 
@@ -106,9 +106,8 @@ export function useLivePolling({ aircraft = true }: { aircraft?: boolean } = {})
  *  ?hazard=flood / ?flood=), then the live list every 5 min while Floods is picked or a flood is open (the backend caches
  *  it 5 min). The fire start-up is unchanged. Paused while the tab is hidden. */
 export function useFloodPolling(): void {
-  const floods = useWorkspace((s) => s.hazard === 'flood')
-  const open = useFlood((s) => s.floodId != null)
-  const active = floods || open
+  // brief 7: Floods listed or a flood open (hazards/openEvent.ts)
+  const active = useHazardActive('flood')
   useEffect(() => {
     if (!active) return
     const st = useFlood.getState()

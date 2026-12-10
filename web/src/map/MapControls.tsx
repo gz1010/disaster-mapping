@@ -14,6 +14,7 @@
 //   compact  a vertical cluster: zoom in / out, ⟲, compass, ⟳ (Public minimal and the fire view).
 // Development builds also take ?ctl=bar|compact to show a variant in today's slot (screenshots; compiled out of
 // production).
+import { useOpenEvent } from '../hazards/openEvent'
 import { ChevronsDown, ChevronsUp, Crosshair, Layers, Map as MapIcon, Minus, Plus, RotateCcw, RotateCw, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
@@ -324,6 +325,7 @@ function FrameButton({ narrow }: { narrow: boolean }) {
   const framedKind = useMapRuntime((s) => s.framedKind)
   const hasIncident = useStore((s) => s.incidentId != null)
   const hasFlood = useFlood((s) => s.floodId != null)
+  const event = useOpenEvent()
   if (hasFlood && !hasIncident)
     return (
       <button
@@ -344,8 +346,9 @@ function FrameButton({ narrow }: { narrow: boolean }) {
         <span>Flood</span>
       </button>
     )
-  // inside a fire the button toggles: the fire, then (pressed again while still framed on it) the modeled area
-  const nextArea = hasIncident && framedKind === 'fire'
+  // inside a fire the button toggles: the fire, then (pressed again while still framed on it) the modeled area. Brief 7:
+  // "framed on it" = the camera's last framing is the open event's own (a frame kind named like its hazard)
+  const nextArea = hasIncident && event != null && framedKind === event.hazard
   const frameLabel = !hasIncident ? 'Show all of the lower 48 states' : nextArea ? 'Show the whole modeled area' : 'Frame the fire'
   const frameTip = !hasIncident ? 'Show all of the lower 48 states (Alaska and Hawaii are not supported yet)' : nextArea ? 'Show the whole modeled area (press again for the fire)' : 'Frame the fire (press again for the whole modeled area)'
   return (

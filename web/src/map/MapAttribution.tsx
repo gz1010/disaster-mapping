@@ -5,9 +5,10 @@
 // Open-Meteo.com" (CC BY 4.0) while the incident's weather or forecast comes from Open-Meteo: the forecast overlay,
 // the location card's wind and the updates feed all show values derived from it.
 // Brief 5: while Floods is picked or a flood is open, the flood list's sources (NWS flood products, NOAA river gauges).
+import { useShownHazard } from '../hazards/openEvent'
+import { byHazard } from '../hazards/table'
 import { useExtrasCredits } from '../extras/runtime'
 import { floodCredits, weatherCredits } from '../lib/dataCredits'
-import { useFlood } from '../state/flood'
 import { useStore } from '../state/store'
 import { useWorkspace } from '../state/workspace'
 import { metersPerPixel, useMapRuntime } from './mapStore'
@@ -40,13 +41,12 @@ export function MapAttribution() {
   const extras = useExtrasCredits()
   const weatherSource = useStore((s) => (s.manifest?.status === 'ready' ? s.weather?.source : null) ?? null)
   const forecastWeather = useStore((s) => s.forecast?.weather.source ?? null)
-  const floods = useWorkspace((s) => s.hazard === 'flood')
-  const floodOpen = useFlood((s) => s.floodId != null)
-  const fireOpen = useStore((s) => s.incidentId != null)
+  // brief 7: the hazard shown (the open event's, else the listed one) adds its own credits
+  const shown = useShownHazard()
   const items = [
     ...activeCredits(basemap, perspective, { vectorOk, terrainOk, imageryOk }),
     ...weatherCredits(weatherSource, forecastWeather),
-    ...floodCredits((floods || floodOpen) && !fireOpen),
+    ...floodCredits(byHazard(shown, { fire: false, flood: true })),
     ...extras,
   ]
   return (

@@ -23,6 +23,8 @@ import { FloodLegend } from '../../map/FloodLegend'
 import { nationalGaugesDown, useNationalGauges } from '../../map/floodGaugeStatus'
 import { FLOOD_OVERVIEW } from './floodCopy'
 import { MapLegend } from '../../map/MapLegend'
+import { byHazard } from '../../hazards/table'
+import { useShownHazard } from '../../hazards/openEvent'
 import { useFlood } from '../../state/flood'
 import { fitOfficialBounds } from '../../official/select'
 import { BASEMAP_LABEL } from '../../map/providers'
@@ -223,10 +225,9 @@ export function LayersPanel() {
   const units = useWorkspace((s) => s.units)
   const command = useWorkspace((s) => s.preset === 'command')
   const overview = useStore((s) => s.incidentId == null)
-  // brief 5: Floods picked or a flood open (no fire): the flood legend and the flood layers
-  const floods = useWorkspace((s) => s.hazard === 'flood')
-  const floodOpen = useFlood((s) => s.floodId != null)
-  const floodMode = overview && (floods || floodOpen)
+  // brief 5: Floods picked or a flood open (no fire): the flood legend and the flood layers. Brief 7: the hazard shown
+  // (the open event's, else the listed one) picks them through an exhaustive lookup (hazards/table.ts byHazard)
+  const shown = useShownHazard()
   const gaugesOn = useFlood((s) => s.layers.gauges)
   const nationalDown = useNationalGauges(nationalGaugesDown)
   // the Public fire view (decision a): no model or estimate toggles here
@@ -267,70 +268,73 @@ export function LayersPanel() {
         </Section>
         {(narrow || overviewLegendHere) && (
           <Section title="Legend">
-            <div className="mw-legend-inline">{floodMode ? <FloodLegend variant="panel" /> : <MapLegend />}</div>
+            <div className="mw-legend-inline">{byHazard(shown, { fire: <MapLegend />, flood: <FloodLegend variant="panel" /> })}</div>
           </Section>
         )}
-        {floodMode ? (
-          <Section title="Flood layers">
-            <ul className="mw-check-list">
-              <li>
-                <label className="mw-check-row">
-                  <input type="checkbox" checked={gaugesOn} onChange={(e) => useFlood.getState().setFloodLayer('gauges', e.target.checked)} />
-                  <span className="mw-check-text">
-                    <span className="mw-check-label">{FLOOD_OVERVIEW.layersGauges}</span>
-                    <span className="mw-check-desc">{FLOOD_OVERVIEW.layersGaugesDesc}</span>
-                  </span>
-                </label>
-              </li>
-            </ul>
-            {gaugesOn && nationalDown && <p className="mw-set-note fxo-gauges-down">{FLOOD_OVERVIEW.nationalGaugesDown}</p>}
-            <p className="mw-set-note">{FLOOD_OVERVIEW.layersNote}</p>
-          </Section>
-        ) : overview ? (
-          <Section title="Fire layers">
-            <p className="mw-set-note">Open a fire to choose its map layers, official sources and forecast run. The overview shows CAL FIRE's official records only.</p>
-          </Section>
-        ) : (
-          <>
-            <Section
-              title="Wildfire layers"
-              aside={
-                changed ? (
-                  <button type="button" className="mw-link-btn" onClick={ws.resetMapLayers}>
-                    <RotateCcw size={12} /> Reset
-                  </button>
-                ) : null
-              }
-            >
+        {byHazard(shown, {
+          flood: (
+            <Section title="Flood layers">
               <ul className="mw-check-list">
-                {LAYERS.filter((l) => !fireView || !PUBLIC_FIRE_HIDDEN.includes(l.key)).map((l) => (
-                  <LayerRow key={l.key} k={l.key} label={l.label} desc={fireView && l.key === 'perimeters' ? 'The newest agency fire perimeter, filled, with the time it was mapped' : l.desc} />
-                ))}
+                <li>
+                  <label className="mw-check-row">
+                    <input type="checkbox" checked={gaugesOn} onChange={(e) => useFlood.getState().setFloodLayer('gauges', e.target.checked)} />
+                    <span className="mw-check-text">
+                      <span className="mw-check-label">{FLOOD_OVERVIEW.layersGauges}</span>
+                      <span className="mw-check-desc">{FLOOD_OVERVIEW.layersGaugesDesc}</span>
+                    </span>
+                  </label>
+                </li>
               </ul>
-              {fireView && (
-                <p className="mw-set-note">
-                  {LAYERS_IN_COMMAND}.{' '}
-                  <button type="button" className="mw-link-btn" onClick={() => applyView('command')}>
-                    Open Command ›
-                  </button>
-                </p>
-              )}
+              {gaugesOn && nationalDown && <p className="mw-set-note fxo-gauges-down">{FLOOD_OVERVIEW.nationalGaugesDown}</p>}
+              <p className="mw-set-note">{FLOOD_OVERVIEW.layersNote}</p>
             </Section>
-            <Section title="Official and optional sources">
-              <ul className="mw-check-list">
-                {SOURCES.map((l) => (
-                  <SourceRow key={l.key} k={l.key} label={l.label} desc={l.desc} />
-                ))}
-              </ul>
-              <p className="mw-set-note">Disaster Mapping's modeled spread is experimental and is not an evacuation instruction. Follow local officials.</p>
+          ),
+          fire: overview ? (
+            <Section title="Fire layers">
+              <p className="mw-set-note">Open a fire to choose its map layers, official sources and forecast run. The overview shows CAL FIRE's official records only.</p>
             </Section>
-            {!fireView && (
-              <Section title="Forecast shown">
-                <ForecastRunPicker />
+          ) : (
+            <>
+              <Section
+                title="Wildfire layers"
+                aside={
+                  changed ? (
+                    <button type="button" className="mw-link-btn" onClick={ws.resetMapLayers}>
+                      <RotateCcw size={12} /> Reset
+                    </button>
+                  ) : null
+                }
+              >
+                <ul className="mw-check-list">
+                  {LAYERS.filter((l) => !fireView || !PUBLIC_FIRE_HIDDEN.includes(l.key)).map((l) => (
+                    <LayerRow key={l.key} k={l.key} label={l.label} desc={fireView && l.key === 'perimeters' ? 'The newest agency fire perimeter, filled, with the time it was mapped' : l.desc} />
+                  ))}
+                </ul>
+                {fireView && (
+                  <p className="mw-set-note">
+                    {LAYERS_IN_COMMAND}.{' '}
+                    <button type="button" className="mw-link-btn" onClick={() => applyView('command')}>
+                      Open Command ›
+                    </button>
+                  </p>
+                )}
               </Section>
-            )}
-          </>
-        )}
+              <Section title="Official and optional sources">
+                <ul className="mw-check-list">
+                  {SOURCES.map((l) => (
+                    <SourceRow key={l.key} k={l.key} label={l.label} desc={l.desc} />
+                  ))}
+                </ul>
+                <p className="mw-set-note">Disaster Mapping's modeled spread is experimental and is not an evacuation instruction. Follow local officials.</p>
+              </Section>
+              {!fireView && (
+                <Section title="Forecast shown">
+                  <ForecastRunPicker />
+                </Section>
+              )}
+            </>
+          ),
+        })}
         <Section title="Units">
           <Segmented value={units} options={UNITS} onChange={ws.setUnits} ariaLabel="Units" size="sm" className="mw-seg-fill" />
         </Section>
@@ -341,7 +345,7 @@ export function LayersPanel() {
             workspace with the charts, replay, {command ? 'hindcasts' : 'model re-runs on past weather'} and forecast controls.
           </p>
           <button type="button" className="mw-btn is-sm" onClick={() => switchWorkspace('forensic')}>
-            <Box size={13} /> {floodMode ? 'Open Forensic (pick a flood there)' : overview ? 'Open Forensic (pick a fire there)' : 'Open Forensic workspace'}
+            <Box size={13} /> {overview ? byHazard(shown, { fire: 'Open Forensic (pick a fire there)', flood: 'Open Forensic (pick a flood there)' }) : 'Open Forensic workspace'}
           </button>
         </Section>
       </div>

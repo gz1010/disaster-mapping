@@ -266,3 +266,70 @@ describe('camera hand-off heading (brief 4, CONTRACT §15.3)', () => {
     expect(useStore.getState().flyTo?.bearingDeg).toBeUndefined()
   })
 })
+
+describe('brief 7 (D16, critique F1): the default run is never a model in testing', () => {
+  const run = (run_id: string, ensemble: string, issued_ms: number) => ({ run_id, status: 'ready', issued_ms, start_ms: 50 * H, horizon_h: 24, ensemble, members: 31, file: `forecasts/${run_id}/forecast.json` })
+  const forecastFile = (run_id: string, ensemble: string) => ({ run_id, issued_ms: 0, start_ms: 50 * H, horizon_h: 24, ensemble, layers: {}, series: { t_ms: [] } })
+  const withRuns = (id: string, forecasts: unknown[], built = 1) => ({ ...manifest(id, 'historical', built), forecasts }) as unknown as IncidentManifest
+  let runs: unknown[] = []
+  const job = (over: Record<string, unknown>) => ({ id: 'j7', kind: 'forecast', incident_id: 'f7', status: 'done', progress: 1, step: 'done', message: '', created_ms: 0, started_ms: 0, finished_ms: 0, error: null, result: null, ...over })
+
+  beforeEach(() => {
+    clearIncidentCache()
+    runs = [run('aifs-2', 'ecmwf_aifs025', 3), run('gfs-1', 'gfs025', 2), run('ifs-0', 'ecmwf_ifs025', 1)]
+    handler = (url, method) => {
+      if (method === 'POST' && url.includes('/forecast')) {
+        // a person started an AIFS run in Forensic: the job is done at once and names its own run
+        runs = [run('aifs-3', 'ecmwf_aifs025', 4), ...runs]
+        return json(job({ result: { run_id: 'aifs-3' } }))
+      }
+      const m = /\/api\/incidents\/([^/?]+)$/.exec(url)
+      if (m) return json({ summary: summary('f7', { mode: 'historical', bundle_status: 'ready' }), manifest: withRuns('f7', runs), job: null })
+      const f = /forecasts\/([^/]+)\/forecast\.json/.exec(url)
+      if (f) return json(forecastFile(f[1], f[1].startsWith('aifs') ? 'ecmwf_aifs025' : 'gfs025'))
+      if (url.includes('/api/bundles/')) return json({})
+      return json({ detail: 'unexpected' }, 404)
+    }
+  })
+
+  it('opens the newest GFS run when the newest ready run is AIFS', async () => {
+    await useStore.getState().selectIncident('f7', { source: 'card' })
+    await vi.waitFor(() => expect(useStore.getState().forecast?.run_id).toBe('gfs-1'))
+    expect(useStore.getState().forecastRunId).toBe('gfs-1')
+  })
+
+  it("still opens a forecast job's own AIFS result", async () => {
+    await useStore.getState().selectIncident('f7', { source: 'card' })
+    await vi.waitFor(() => expect(useStore.getState().forecastRunId).toBe('gfs-1'))
+    await useStore.getState().startForecast({ ensemble: 'ecmwf_aifs025' } as never)
+    await vi.waitFor(() => expect(useStore.getState().forecast?.run_id).toBe('aifs-3'))
+    expect(useStore.getState().forecastRunId).toBe('aifs-3')
+  })
+
+  it('keeps a run a person picked, even an AIFS run, when the manifest refreshes', async () => {
+    await useStore.getState().selectIncident('f7', { source: 'card' })
+    await vi.waitFor(() => expect(useStore.getState().forecastRunId).toBe('gfs-1'))
+    await useStore.getState().selectForecast('aifs-2')
+    await useStore.getState().refreshManifest()
+    expect(useStore.getState().forecastRunId).toBe('aifs-2')
+  })
+
+  it('opens no run by default when only AIFS runs exist', async () => {
+    runs = [run('aifs-1', 'ecmwf_aifs025', 2), run('aifs-0', 'ecmwf_aifs025', 1)]
+    await useStore.getState().selectIncident('f7', { source: 'card' })
+    await vi.waitFor(() => expect(useStore.getState().incidentLoading).toBe(false))
+    expect(useStore.getState().forecastRunId).toBeNull()
+    expect(useStore.getState().forecast).toBeNull()
+  })
+
+  it('a live refresh with no run shown picks the default run, not a newer AIFS run', async () => {
+    runs = [run('aifs-1', 'ecmwf_aifs025', 2)]
+    await useStore.getState().selectIncident('f7', { source: 'card' })
+    await vi.waitFor(() => expect(useStore.getState().incidentLoading).toBe(false))
+    expect(useStore.getState().forecastRunId).toBeNull()
+    // the live loop adds a GFS run (same build): the refresh opens it, never the AIFS run
+    runs = [run('aifs-1', 'ecmwf_aifs025', 2), run('gfs-5', 'gfs025', 1)]
+    await useStore.getState().refreshManifest()
+    await vi.waitFor(() => expect(useStore.getState().forecastRunId).toBe('gfs-5'))
+  })
+})

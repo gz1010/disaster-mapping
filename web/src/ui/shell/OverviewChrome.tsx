@@ -17,6 +17,7 @@
 // Floods picked the same layout lists floods: the bar status (ui/public/FloodStatus.tsx), the flood list panel, its
 // "Show details" pill and outage banner (ui/shell/FloodListPanel.tsx), the flood legend (map/FloodLegend.tsx), the
 // flood list-absence line in the disclaimer; the fire card is not shown. Everything else is the same chrome.
+import { byHazard } from '../../hazards/table'
 import { useEffect, type ReactNode } from 'react'
 import { LocateButton } from '../../location/LocateButton'
 import { CoordinateStrip } from '../../location/CoordinateStrip'
@@ -62,7 +63,8 @@ function useListOpensDetails(enabled: boolean) {
 
 export function OverviewChrome({ credits }: { credits: ReactNode }) {
   const preset = useWorkspace((s) => s.preset)
-  const floods = useWorkspace((s) => s.hazard === 'flood')
+  // brief 7: the listed hazard picks each part through an exhaustive lookup (hazards/table.ts byHazard)
+  const hazard = useWorkspace((s) => s.hazard)
   const detailsAsked = useWorkspace((s) => s.overviewDetails)
   const collapsed = useStore((s) => s.panelsCollapsed)
   const narrow = useMediaQuery(NARROW_QUERY)
@@ -94,7 +96,7 @@ export function OverviewChrome({ credits }: { credits: ReactNode }) {
               {/* the h1 says what is listed for screen readers ("United States, floods"); the dot is decoration
                   (review WFO-R11) */}
               <h1 className="mw-hdr-title hz-title-place" data-tip={LOWER48_TIP}>
-                United States<span className="mw-sr-only">, {floods ? FLOOD_OVERVIEW.titleFloods : FLOOD_OVERVIEW.titleFires}</span>{' '}
+                United States<span className="mw-sr-only">, {byHazard(hazard, { fire: FLOOD_OVERVIEW.titleFires, flood: FLOOD_OVERVIEW.titleFloods })}</span>{' '}
                 <span className="mw-hdr-title-sub" aria-hidden="true">
                   ·
                 </span>
@@ -106,7 +108,7 @@ export function OverviewChrome({ credits }: { credits: ReactNode }) {
         centre={<ViewPill className="mw-wide-only" />}
         right={
           <>
-            {!narrow && (floods ? <FloodStatus /> : <OverviewStatus />)}
+            {!narrow && byHazard(hazard, { fire: <OverviewStatus />, flood: <FloodStatus /> })}
             <ShowPanelsPill />
             <CompactMenu />
           </>
@@ -116,7 +118,7 @@ export function OverviewChrome({ credits }: { credits: ReactNode }) {
           the chrome */}
       <LeaderLabels />
       <DeviceMarker />
-      {!listOpenFull && (floods ? <FloodListNoticeBanner /> : <ListNoticeBanner />)}
+      {!listOpenFull && byHazard(hazard, { fire: <ListNoticeBanner />, flood: <FloodListNoticeBanner /> })}
       <div className="mw-layers-slot" data-chrome="layers">
         <LayersPanel />
       </div>
@@ -131,11 +133,14 @@ export function OverviewChrome({ credits }: { credits: ReactNode }) {
               <MapControls variant="bar" layers />
             </div>
           )}
-          {!floods && (
-            <div className="mw-firecard" data-chrome="firecard">
-              <FireCard />
-            </div>
-          )}
+          {byHazard(hazard, {
+            fire: (
+              <div className="mw-firecard" data-chrome="firecard">
+                <FireCard />
+              </div>
+            ),
+            flood: null,
+          })}
           <div className="mw-card" data-chrome="card">
             <LocationCard />
           </div>
@@ -151,8 +156,11 @@ export function OverviewChrome({ credits }: { credits: ReactNode }) {
             </div>
           ))}
         {listShown && (
-          <aside className="mw-updates ovw-list" id="mw-updates" data-chrome="updates" aria-label={floods ? FLOOD_OVERVIEW.listTitle : 'Fires in the lower 48'}>
-            {floods ? <FloodListPanel closeHidesDetails={!command && !narrow} sheetPeek={command} /> : <OverviewPanel closeHidesDetails={!command && !narrow} sheetPeek={command} />}
+          <aside className="mw-updates ovw-list" id="mw-updates" data-chrome="updates" aria-label={byHazard(hazard, { fire: 'Fires in the lower 48', flood: FLOOD_OVERVIEW.listTitle })}>
+            {byHazard(hazard, {
+              fire: <OverviewPanel closeHidesDetails={!command && !narrow} sheetPeek={command} />,
+              flood: <FloodListPanel closeHidesDetails={!command && !narrow} sheetPeek={command} />,
+            })}
           </aside>
         )}
       </div>
@@ -171,19 +179,18 @@ export function OverviewChrome({ credits }: { credits: ReactNode }) {
         )}
         {details && !legendInPanel && (
           <div className="mw-legend-slot ovw-legend" data-chrome="legend">
-            {floods ? <FloodLegend /> : <MapLegend />}
+            {byHazard(hazard, { fire: <MapLegend />, flood: <FloodLegend /> })}
           </div>
         )}
         <div className="mw-note ovw-note" data-chrome="note">
-          {floods ? (
-            <FixedCopy variant="line" extra={narrow ? `${FLOOD_LIST_ABSENCE_SHORT}. Follow local officials.` : FLOOD_LIST_ABSENCE} />
-          ) : (
-            <FixedCopy variant="line" extra={narrow ? `${LIST_ABSENCE_SHORT}. Follow local officials.` : undefined} />
-          )}
+          {byHazard(hazard, {
+            fire: <FixedCopy variant="line" extra={narrow ? `${LIST_ABSENCE_SHORT}. Follow local officials.` : undefined} />,
+            flood: <FixedCopy variant="line" extra={narrow ? `${FLOOD_LIST_ABSENCE_SHORT}. Follow local officials.` : FLOOD_LIST_ABSENCE} />,
+          })}
         </div>
         {!command && (
           <div className="ovw-pill-slot" id={listShown ? undefined : 'mw-updates'} data-chrome="details">
-            {floods ? <FloodShowDetailsPill sheet={narrow} /> : <ShowDetailsPill sheet={narrow} />}
+            {byHazard(hazard, { fire: <ShowDetailsPill sheet={narrow} />, flood: <FloodShowDetailsPill sheet={narrow} /> })}
           </div>
         )}
         {credits}

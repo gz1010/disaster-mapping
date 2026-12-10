@@ -15,6 +15,8 @@ import { angleDelta } from '../../lib/compass'
 import { localToLonLat, lonLatToLocal } from '../../lib/reproject'
 import { useSceneStore } from '../../scene/sceneStore'
 import { useMapRuntime } from '../../map/mapStore'
+import { openEvent, sameEvent } from '../../hazards/openEvent'
+import type { Hazard } from '../../hazards/table'
 import { useFlood } from '../../state/flood'
 import { useStore } from '../../state/store'
 import { useWorkspace, type Workspace } from '../../state/workspace'
@@ -57,7 +59,7 @@ useSceneStore.subscribe((s, p) => {
 })
 
 /** The open event's ready bundle (a fire's, else a flood's): its id and grid; null without one. */
-export function openEventGrid(): { kind: 'fire' | 'flood'; id: string; grid: ManifestGrid } | null {
+export function openEventGrid(): { kind: Hazard; id: string; grid: ManifestGrid } | null {
   const s = useStore.getState()
   if (s.manifest?.status === 'ready') return { kind: 'fire', id: s.manifest.id, grid: s.manifest.grid }
   const f = useFlood.getState()
@@ -65,31 +67,31 @@ export function openEventGrid(): { kind: 'fire' | 'flood'; id: string; grid: Man
   return null
 }
 
+/** The Forensic scene's asset store of each hazard (loaded with the scene, on demand): the camera request is repeated
+ *  once its event's assets arrive. */
+interface SceneAssetStore {
+  getState(): { assets: { manifest: { id: string } } | null }
+  subscribe(fn: (a: { assets: { manifest: { id: string } } | null }) => void): () => void
+}
+const SCENE_ASSETS: Record<Hazard, () => Promise<SceneAssetStore>> = {
+  fire: () => import('../../scene/assets').then((m) => m.assetStore as SceneAssetStore),
+  flood: () => import('../../scene/flood/floodAssets').then((m) => m.floodAssetStore as SceneAssetStore),
+}
+
 /** store.flyTo for the Forensic camera. CameraRig applies it on mount when the event's assets are cached; on a
  *  first visit it frames the fire (or flood) once the assets arrive, so the request is repeated right after that. */
-function flyForensic(kind: 'fire' | 'flood', eventId: string, x: number, z: number, distance: number, bearingDeg: number): void {
+function flyForensic(kind: Hazard, eventId: string, x: number, z: number, distance: number, bearingDeg: number): void {
   useStore.getState().flyToLocal(x, z, distance, bearingDeg)
-  const stillOpen = () => (kind === 'fire' ? useStore.getState().incidentId === eventId : useFlood.getState().floodId === eventId)
+  const stillOpen = () => sameEvent(openEvent(), { hazard: kind, id: eventId })
   const again = () =>
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
         if (useWorkspace.getState().workspace === 'forensic' && stillOpen()) useStore.getState().flyToLocal(x, z, distance, bearingDeg)
       }),
     )
-  if (kind === 'flood') {
-    void import('../../scene/flood/floodAssets').then(({ floodAssetStore }) => {
-      if (floodAssetStore.getState().assets?.manifest.id === eventId) return
-      const unsub = floodAssetStore.subscribe((a) => {
-        if (a.assets?.manifest.id !== eventId) return
-        unsub()
-        again()
-      })
-    })
-    return
-  }
-  void import('../../scene/assets').then(({ assetStore }) => {
-    if (assetStore.getState().assets?.manifest.id === eventId) return
-    const unsub = assetStore.subscribe((a) => {
+  void SCENE_ASSETS[kind]().then((store) => {
+    if (store.getState().assets?.manifest.id === eventId) return
+    const unsub = store.subscribe((a) => {
       if (a.assets?.manifest.id !== eventId) return
       unsub()
       again()

@@ -18,10 +18,11 @@
 import { recordIssuerLabel } from './api/records'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { useShallow } from 'zustand/react/shallow'
+import { useOpenEvent } from './hazards/openEvent'
+import { byHazard, hazardDef, type Hazard } from './hazards/table'
 import { useFlood } from './state/flood'
 import { applyTimeWhenReady, floodParam, linkWithBothUrl, useHistorySync } from './state/history'
 import { readUrlParams, useFloodPolling, useHotkeys, useLivePolling, usePlayback, useUrlSync } from './state/runtime'
-import { eventKindOf } from './state/selectors'
 import { useStore } from './state/store'
 import { useWorkspace, useWorkspaceUrlSync, type PanelKey } from './state/workspace'
 import { Spinner } from './ui/controls'
@@ -138,6 +139,11 @@ export default function App() {
 
 const SHEETS: PanelKey[] = ['updates', 'layers', 'analysis']
 
+/** The Analysis drawer belongs to a fire (brief 7: a lookup per hazard instead of a fire-or-flood check). */
+const HAS_ANALYSIS_DRAWER: Record<Hazard, boolean> = { fire: true, flood: false }
+/** The skip link to the overview's list, per listed hazard. */
+const SKIP_TO_LIST: Record<Hazard, string> = { fire: 'Skip to the fire list', flood: FLOOD_OVERVIEW.skipToList }
+
 /** Phones: the updates panel starts closed (it would cover most of the map) and only one bottom sheet is open at a
  *  time. Back on a wide screen, an updates panel closed here for space is reopened. */
 function useNarrowSheets(narrow: boolean) {
@@ -214,7 +220,7 @@ function useEscapeClosesFireCard() {
 }
 
 /** Keyboard shortcuts past the header and the long updates list (visible on focus). */
-function SkipLinks({ overview, floods }: { overview: boolean; floods: boolean }) {
+function SkipLinks({ overview, listLabel }: { overview: boolean; listLabel: string }) {
   const go = (id: string) => (e: ReactMouseEvent<HTMLAnchorElement>) => {
     e.preventDefault()
     const slot = document.getElementById(id)
@@ -228,7 +234,7 @@ function SkipLinks({ overview, floods }: { overview: boolean; floods: boolean })
       </a>
       {overview ? (
         <a href="#mw-updates" onClick={go('mw-updates')}>
-          {floods ? FLOOD_OVERVIEW.skipToList : 'Skip to the fire list'}
+          {listLabel}
         </a>
       ) : (
         <a href="#mw-timeline" onClick={go('mw-timeline')}>
@@ -317,10 +323,8 @@ function MapWorkspace() {
   const preset = useWorkspace((s) => s.preset)
   const hasSelection = useWorkspace((s) => s.selection != null)
   const hasFireCard = useWorkspace((s) => s.fireCardId != null)
-  const incidentId = useStore((s) => s.incidentId)
-  const floodId = useFlood((s) => s.floodId)
   const hazard = useWorkspace((s) => s.hazard)
-  const event = eventKindOf(incidentId, floodId)
+  const event = useOpenEvent()?.hazard ?? null
   const overview = event == null
   const collapsed = useStore((s) => s.panelsCollapsed)
   const narrow = useMediaQuery(NARROW_QUERY)
@@ -338,7 +342,7 @@ function MapWorkspace() {
     overview && 'is-overview',
     collapsed && 'is-collapsed',
     panels.updates && 'has-updates',
-    panels.analysis && event === 'fire' && 'has-drawer',
+    panels.analysis && event != null && byHazard(event, HAS_ANALYSIS_DRAWER) && 'has-drawer',
     panels.layers && 'has-layers',
     hasSelection && 'has-selection',
     hasFireCard && 'has-firecard',
@@ -347,7 +351,7 @@ function MapWorkspace() {
   const credits = <CreditsFooter narrow={narrow} fold={narrow || ((chrome === 'command-fire' || chrome === 'command-flood') && midWidth)} />
   return (
     <div className={cls.filter(Boolean).join(' ')} ref={root} data-view={chrome}>
-      <SkipLinks overview={overview} floods={hazard === 'flood'} />
+      <SkipLinks overview={overview} listLabel={byHazard(hazard, SKIP_TO_LIST)} />
       <ExtrasSync />
       {chrome === 'overview' ? (
         <OverviewChrome credits={credits} />
@@ -361,7 +365,7 @@ function MapWorkspace() {
         <PublicFireChrome credits={credits} />
       )}
       {/* the map is drawn underneath (z-index) but comes after the chrome in the tab order */}
-      <main className="mw-map" id="mw-map" aria-label={hazard === 'flood' ? FLOOD_OVERVIEW.mapLabel : 'Wildfire map'}>
+      <main className="mw-map" id="mw-map" aria-label={hazardDef(hazard).mapLabel}>
         <MapBoundary>
           <Suspense
             fallback={
@@ -378,7 +382,7 @@ function MapWorkspace() {
       <MapAtmosphere edges={atmosphereEdgesOf(chrome)} />
       <LoadingLine />
       {/* the overview panel shows the lists' loading / error / empty states; an unprepared fire gets a short notice */}
-      {event === 'fire' && !notPrepared && <StatusOverlay />}
+      {event != null && !notPrepared && byHazard(event, { fire: <StatusOverlay />, flood: null })}
       <div className="top-center">
         <MissingFireNotice />
         <FloodMissingNotice />

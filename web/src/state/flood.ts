@@ -2,8 +2,8 @@
 // holds the flood lists (live and the past years, pure transitions in floodCatalog.ts), the open flood (summary from the
 // detail route, manifest, build job), the hydrograph's gauge and handle, the flood map layers and the "Show watches"
 // switch. Race-guarded like state/store.ts: an answer for a flood that is no longer open is dropped.
-// One event at a time: opening a flood closes an open fire (useStore.closeIncident) and a fire that opens closes the
-// flood (the subscription below; store.ts is frozen). Each switch is one history entry (state/floodNav.ts flags;
+// One event at a time (brief 7: hazards/openEvent.ts closeOthers): opening a flood closes an open fire and a fire that
+// opens closes the flood (through the flood's event port registered below; store.ts is frozen). Each switch is one history entry (state/floodNav.ts flags;
 // state/history.ts writes the entries). Opening a flood sets the workspace hazard to 'flood'; a fire opening sets 'fire'.
 // The detail route answers with the canonical id (rule 13): an alias opens the canonical flood and replaces the URL.
 // 404 closes the flood with missingReason 'not_listed' (FLOOD_NOT_LISTED on the flood overview), 503 with 'lists_down'
@@ -20,9 +20,9 @@ import type { FloodDetailResponse, FloodManifest, FloodSummary, JobStatus } from
 import { activeBuildJob, jobFinished, POLL_LOST_AFTER, pollDelay, pollJobGone, pollRetryDelay } from './floodBuild'
 import { fillCopy, FLOOD_PUBLIC } from '../ui/shell/floodCopy'
 import { EMPTY_SLOT, findFloodIn, getSlot, slotApply, slotFail, slotKey, slotPending, type FloodListKey, type FloodListSlot } from './floodCatalog'
-import { crossingHazard, replacingHistory } from './floodNav'
+import { replacingHistory } from './floodNav'
+import { closeOthers, registerEventPort } from '../hazards/openEvent'
 import { WATCHES_SHOWN_BY_DEFAULT } from './floodOverview'
-import { useStore } from './store'
 import { useWorkspace } from './workspace'
 
 export type { FloodListKey, FloodListSlot } from './floodCatalog'
@@ -128,8 +128,8 @@ export const useFlood: UseBoundStore<StoreApi<FloodState>> = create<FloodState>(
   openFlood: async (id, opts) => {
     const token = ++openToken
     const write = () => {
-      // one event at a time: the fire closes first, without a history entry of its own (C21)
-      if (useStore.getState().incidentId != null) crossingHazard(() => useStore.getState().closeIncident())
+      // one event at a time: every other event (the fire) closes first, without a history entry of its own (C21)
+      closeOthers('flood')
       const s = get()
       const same = s.floodId === id
       const row = findFloodIn(s.lists, id)
@@ -309,12 +309,14 @@ export function openFloodSummary(s: Pick<FloodState, 'floodId' | 'summary'>): Fl
   return s.floodId != null && s.summary && (s.summary.id === s.floodId || s.summary.aliases.includes(s.floodId)) ? s.summary : null
 }
 
-// A fire that opens closes the flood (one event at a time), without a history entry of its own: the fire's entry is
-// the switch (C21). The workspace then lists fires again.
-useStore.subscribe((s, p) => {
-  if (s.incidentId === p.incidentId || s.incidentId == null) return
-  if (useFlood.getState().floodId != null) crossingHazard(() => useFlood.getState().closeFlood())
-  if (useWorkspace.getState().hazard !== 'fire') useWorkspace.getState().setHazard('fire')
+// The flood's event port (brief 7, hazards/openEvent.ts): one event at a time. A fire that opens closes the flood there
+// (closeOthers, without a history entry of its own: the fire's entry is the switch, C21) and the map lists fires again.
+registerEventPort({
+  hazard: 'flood',
+  id: () => useFlood.getState().floodId,
+  close: () => useFlood.getState().closeFlood(),
+  useId: () => useFlood((s) => s.floodId),
+  subscribe: (fn) => useFlood.subscribe(fn),
 })
 
 declare global {

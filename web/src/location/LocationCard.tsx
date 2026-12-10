@@ -13,10 +13,11 @@
 // Brief 5 (PLAN-5 §4.3): with Floods picked or a flood open the card is FloodPointCard (every NWS flood product at the
 // point, the nearest gauge, the nearest listed floods; no fire check and no fire weather request). In Fires the fire
 // card adds one line, FLOOD_HERE_IN_FIRES, only when NWS flood products are in effect at the point.
+import { useShownHazard } from '../hazards/openEvent'
+import { byHazard } from '../hazards/table'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 import { useOfficialAtPoint, type OfficialInfo } from '../official/hooks'
-import { useFlood } from '../state/flood'
 import { useStore } from '../state/store'
 import { useWorkspace, type SelectedLocation } from '../state/workspace'
 import { useCardPrefs } from './cardPrefs'
@@ -34,18 +35,19 @@ import './location.css'
 
 export function LocationCard() {
   const sel = useWorkspace((s) => s.selection)
-  const floods = useWorkspace((s) => s.hazard === 'flood')
-  const floodOpen = useFlood((s) => s.floodId != null)
-  const fireOpen = useStore((s) => s.incidentId != null)
+  // brief 7: the hazard shown (the open event's, else the listed one) picks the card (hazards/openEvent.ts)
+  const shown = useShownHazard()
   // the body (and its raster downloads) mounts only while a point is selected
   if (!sel) return null
-  if ((floods || floodOpen) && !fireOpen) return <FloodPointCard sel={sel} />
-  return (
-    <>
-      <SelectedPointCard sel={sel} />
-      <FloodHereInFires sel={sel} />
-    </>
-  )
+  return byHazard(shown, {
+    fire: (
+      <>
+        <SelectedPointCard sel={sel} />
+        <FloodHereInFires sel={sel} />
+      </>
+    ),
+    flood: <FloodPointCard sel={sel} />,
+  })
 }
 
 /** Stays mounted while the point is selected, so the official answer for the point survives the open fire changing

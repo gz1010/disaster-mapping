@@ -1,25 +1,28 @@
 // Derived values of bundle series at the timeline time (pure functions; safe to call in selectors / render).
-// Brief 5 (CONTRACT §16.10): which event is open, fire or flood (the shell's "no incident = the overview" checks use
-// noEventOpen()), and the area of the open event for the area queries (extras, official answers).
+// Brief 5 (CONTRACT §16.10): which event is open (the shell's "no incident = the overview" checks use noEventOpen()),
+// and the area of the open event for the area queries (extras, official answers). Brief 7: the open event comes from
+// hazards/openEvent.ts; the functions here are thin wrappers kept for their callers.
 import type { ForecastManifest, TimeseriesFile, WeatherFile } from '../api/types'
 import { expandBbox, incidentAreaBbox, type BBox } from '../extras/client'
+import { eventOf, openEvent } from '../hazards/openEvent'
+import type { Hazard } from '../hazards/table'
 import { openFloodSummary, useFlood } from './flood'
 import { useStore } from './store'
 
-/** No fire and no flood open: the national overview (either hazard). */
+/** No event of any hazard open: the national overview (either hazard). */
 export function noEventOpen(): boolean {
-  return useStore.getState().incidentId == null && useFlood.getState().floodId == null
+  return openEvent() == null
 }
 
-/** The open event's kind (a fire wins when both are somehow set: a link with both opens the fire). */
-export function openEventKind(): 'fire' | 'flood' | null {
-  if (useStore.getState().incidentId != null) return 'fire'
-  return useFlood.getState().floodId != null ? 'flood' : null
+/** The open event's kind (a fire wins when both are somehow set: a link with both opens the fire). Brief 7: a thin
+ *  wrapper of hazards/openEvent.ts. */
+export function openEventKind(): Hazard | null {
+  return openEvent()?.hazard ?? null
 }
 
 /** The same for a hook's selector inputs (no store reads inside). */
-export function eventKindOf(incidentId: string | null, floodId: string | null): 'fire' | 'flood' | null {
-  return incidentId != null ? 'fire' : floodId != null ? 'flood' : null
+export function eventKindOf(incidentId: string | null, floodId: string | null): Hazard | null {
+  return eventOf({ fire: incidentId, flood: floodId })?.hazard ?? null
 }
 
 /** The flood's bbox with a 10 % margin on each side (a degenerate box gets 2 km). */

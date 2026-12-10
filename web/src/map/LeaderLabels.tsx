@@ -17,6 +17,7 @@
 // Emergency): "Animas River flood" and, in mono and the category colour, "MAJOR · 24.1 FT" (else the NWS product,
 // "FLASH FLOOD WARNING"), from the features' own `meta` / `meta_color` / `rank` (fires: their acres). A click opens the
 // flood's view (state/flood.ts pickFlood).
+import type { Hazard } from '../hazards/table'
 import type { MapGeoJSONFeature, Map as MapLibreMap } from 'maplibre-gl'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { pickFire } from '../state/fireCard'
@@ -90,11 +91,53 @@ interface Layout {
 
 const NONE: Layout = { spots: [], quiet: [] }
 
-function computeSpots(map: MapLibreMap, insets: { top: number; right: number; bottom: number; left: number }, units: 'us' | 'metric', floods = false): Layout {
+/** What the labels name, per listed hazard (brief 7: a lookup per hazard instead of a fire-or-flood flag). */
+interface LeaderSpec {
+  /** The marker layers, the group circles and the group counts. */
+  singles: readonly string[]
+  groups: readonly string[]
+  counts: readonly string[]
+  /** A marker's ranking value, name and second line; null when it gets no label. `own`: the candidate's own second
+   *  line and its colour (floods); without it the second line is the acres (fires). */
+  label(p: Record<string, unknown>, units: 'us' | 'metric'): { rank: number; name: string; meta: string; own?: { meta: string; metaColor?: string } } | null
+  /** A click on a label opens that event's view. */
+  open(id: string): void
+}
+
+const LEADERS: Record<Hazard, LeaderSpec> = {
+  // fires: ranked by acres, named without " Fire", the acres below
+  fire: {
+    singles: SINGLE_LAYERS,
+    groups: GROUP_LAYERS,
+    counts: [OVR.activeCount, OVR.otherCount],
+    label: (p, units) => {
+      const acres = Number(p.acres) || 0
+      const name = String(p.name ?? '').replace(/\s+fire$/i, '').trim()
+      if (!name || !(p.kind === 'large' || acres >= LABEL_MIN_ACRES)) return null
+      return { rank: acres, name, meta: leaderAcres(acres, units) }
+    },
+    open: (id) => pickFire(id),
+  },
+  // floods: ranked by their official rank, named with their own second line
+  flood: {
+    singles: FLOOD_SINGLE_LAYERS,
+    groups: FLOOD_GROUP_LAYERS,
+    counts: [FLOOD_OVR.activeCount, FLOOD_OVR.otherCount],
+    label: (p) => {
+      const name = String(p.label ?? p.name ?? '').trim()
+      if (!name || p.kind !== 'large') return null
+      const meta = String(p.meta ?? '')
+      return { rank: Number(p.rank) || 0, name, meta, own: { meta, metaColor: String(p.meta_color ?? '') || undefined } }
+    },
+    open: (id) => pickFlood(id, 'marker'),
+  },
+}
+
+function computeSpots(map: MapLibreMap, insets: { top: number; right: number; bottom: number; left: number }, units: 'us' | 'metric', spec: LeaderSpec = LEADERS.fire): Layout {
   const zoom = map.getZoom()
   if (zoom >= LEADER_MAX_ZOOM) return NONE
   const present = (ids: readonly string[]) => ids.filter((id) => map.getLayer(id))
-  const singles = present(floods ? FLOOD_SINGLE_LAYERS : SINGLE_LAYERS)
+  const singles = present(spec.singles)
   if (!singles.length) return NONE
   const c = map.getContainer()
   const host = c.getBoundingClientRect()
@@ -112,22 +155,19 @@ function computeSpots(map: MapLibreMap, insets: { top: number; right: number; bo
     const at = map.project(ll)
     const r = (Number(p.r) || 6) * scale
     circles.push({ x: at.x, y: at.y, r, id })
-    // floods: ranked by their official rank, named with their own second line; fires: by acres
-    const acres = floods ? Number(p.rank) || 0 : Number(p.acres) || 0
-    const name = floods ? String(p.label ?? p.name ?? '').trim() : String(p.name ?? '').replace(/\s+fire$/i, '').trim()
-    if (!name || !(p.kind === 'large' || (!floods && acres >= LABEL_MIN_ACRES))) continue
-    const meta = floods ? String(p.meta ?? '') : leaderAcres(acres, units)
-    const w = Math.ceil(Math.max(textWidth(name, NAME_FONT), textWidth(meta, META_FONT, 0.4))) + 2
-    candidates.push({ id, at: { x: at.x, y: at.y }, r, w, h: LABEL_H, acres, name, lngLat: ll, ...(floods ? { meta, metaColor: String(p.meta_color ?? '') || undefined } : {}) })
+    const l = spec.label(p, units)
+    if (!l) continue
+    const w = Math.ceil(Math.max(textWidth(l.name, NAME_FONT), textWidth(l.meta, META_FONT, 0.4))) + 2
+    candidates.push({ id, at: { x: at.x, y: at.y }, r, w, h: LABEL_H, acres: l.rank, name: l.name, lngLat: ll, ...(l.own ?? {}) })
   }
   // groups: their circle and their "N FIRES" label at the upper right
   const obstacles = chromeRects(host)
   // a leader line may cross a place name, never the chrome or a group's count
   const lineObstacles = [...obstacles]
-  const groups = present(floods ? FLOOD_GROUP_LAYERS : GROUP_LAYERS)
+  const groups = present(spec.groups)
   // the counts MapLibre placed (a count with no room is left out since DF-H34-1: its spot is free)
   const counted = new Set<string>()
-  const countLayers = present(floods ? [FLOOD_OVR.activeCount, FLOOD_OVR.otherCount] : [OVR.activeCount, OVR.otherCount])
+  const countLayers = present(spec.counts)
   if (countLayers.length) for (const f of map.queryRenderedFeatures({ layers: countLayers })) counted.add(`${f.source}:${f.properties?.cluster_id}`)
   if (groups.length)
     for (const f of map.queryRenderedFeatures({ layers: groups })) {
@@ -183,7 +223,8 @@ export function LeaderLabels() {
   const map = useMapRuntime((s) => s.map)
   const insets = useWorkspace((s) => s.safeInsets)
   const units = useWorkspace((s) => s.units)
-  const floods = useWorkspace((s) => s.hazard === 'flood')
+  // brief 7: the listed hazard's labels (a lookup, hazards/table.ts)
+  const spec = useWorkspace((s) => LEADERS[s.hazard])
   const [spots, setSpots] = useState<Spot[]>([])
   const [quiet, setQuiet] = useState<readonly string[]>([])
   const [hidden, setHidden] = useState(false)
@@ -205,7 +246,7 @@ export function LeaderLabels() {
     const compute = () => {
       raf = 0
       if (zooming || map.isMoving()) return
-      const next = computeSpots(map, useWorkspace.getState().safeInsets, units, floods)
+      const next = computeSpots(map, useWorkspace.getState().safeInsets, units, spec)
       setSpots((prev) => (sameSpots(prev, next.spots) ? prev : next.spots))
       setQuiet((prev) => (prev.length === next.quiet.length && prev.every((id, i) => id === next.quiet[i]) ? prev : next.quiet))
       setHidden(false)
@@ -249,7 +290,7 @@ export function LeaderLabels() {
       window.removeEventListener('resize', schedule)
       if (raf) cancelAnimationFrame(raf)
     }
-  }, [map, insets, units, floods])
+  }, [map, insets, units, spec])
 
   // a pan or a turn: every label follows its marker (one projection per label and frame), no React render
   useLayoutEffect(() => {
@@ -291,7 +332,7 @@ export function LeaderLabels() {
           data-ldr={s.id}
           className={`ldr is-${s.side}`}
           style={{ left: s.box.left, top: s.box.top, width: s.box.right - s.box.left }}
-          onClick={() => (floods ? pickFlood(s.id, 'marker') : pickFire(s.id))}
+          onClick={() => spec.open(s.id)}
         >
           <span className="ldr-name">{s.name}</span>
           <span className="ldr-meta" style={s.metaColor ? { color: s.metaColor } : undefined}>

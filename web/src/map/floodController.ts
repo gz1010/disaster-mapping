@@ -12,6 +12,7 @@
 // Brief 6 web-flood-playback (declared edit; no brief-6 owner): the satellite image and the NWS warning areas follow
 // the chart's handle through the flood's time history (state/floodTimelineData.ts; floodAreaLayers.ts
 // satelliteAtHandle / warningsAtHandle): before now the pass and the NWS versions at the handle, at now brief 5's.
+import { eventOf, hazardActive, listsHazard } from '../hazards/openEvent'
 import type { FilterSpecification, GeoJSONSource, Map as MapLibreMap, PointLike } from 'maplibre-gl'
 import { apiPathUrl, getRiverGauges } from '../api/floods'
 import type { FloodSummary, RiverGauge } from '../api/types'
@@ -121,9 +122,9 @@ export function floodsShown(): FloodSummary[] {
   return r ? shownFloods(r.floods, s.showWatches) : []
 }
 
-/** Floods mode: the map lists floods or a flood is open. */
+/** Floods mode: the map lists floods or a flood is open (brief 7: hazards/openEvent.ts hazardActive). */
 export function floodMapMode(): boolean {
-  return useWorkspace.getState().hazard === 'flood' || useFlood.getState().floodId != null
+  return hazardActive('flood')
 }
 
 /** Gauge points from the listed floods' member gauges (the fallback when the national gauge answer is missing). */
@@ -195,7 +196,7 @@ export function mountFloodLayers(map: MapLibreMap, opts: { beforeId?: string[]; 
   const has = (id: string) => Boolean(map.getLayer(id))
 
   const loadNational = () => {
-    if (nationalLoading || removed || useWorkspace.getState().hazard !== 'flood') return
+    if (nationalLoading || removed || !listsHazard('flood')) return
     if (national && Date.now() - national.at < NATIONAL_GAUGES_TTL_MS) return
     nationalLoading = true
     if (!national) useNationalGauges.getState().set('loading')
@@ -230,7 +231,7 @@ export function mountFloodLayers(map: MapLibreMap, opts: { beforeId?: string[]; 
     }
     // gauges on the national map in Floods, or the open flood's own gauges in its view
     const view = fl.floodId != null
-    const gaugesOn = view ? fl.layers.gauges && floodLayerShown(viewChrome(), 'gauges', true) : ws.hazard === 'flood' && fl.layers.gauges
+    const gaugesOn = view ? fl.layers.gauges && floodLayerShown(viewChrome(), 'gauges', true) : listsHazard('flood') && fl.layers.gauges
     for (const id of gaugeIds) if (has(id)) map.setLayoutProperty(id, 'visibility', gaugesOn ? 'visible' : 'none')
     syncAreas()
     if (!on) return
@@ -274,7 +275,7 @@ export function mountFloodLayers(map: MapLibreMap, opts: { beforeId?: string[]; 
   }
 
   /** The chrome the open flood is shown in (public-flood or command-flood). */
-  const viewChrome = () => mapChromeOf(useFlood.getState().floodId != null ? 'flood' : null, useWorkspace.getState().preset)
+  const viewChrome = () => mapChromeOf(eventOf({ flood: useFlood.getState().floodId })?.hazard ?? null, useWorkspace.getState().preset)
 
   /** The basemap's first label layer: the area layers go below it (water under the place names). */
   const firstLabel = () => (map.getStyle()?.layers ?? []).find((l) => l.type === 'symbol' && !l.id.startsWith('fx-'))?.id
@@ -525,41 +526,46 @@ export function mountFloodLayers(map: MapLibreMap, opts: { beforeId?: string[]; 
   const hoverLines = (point: PointLike) => {
     const h = hit(point)
     if (!h) return null
-    if (h.kind === 'flood') {
-      const f = findFlood(h.id)
-      if (!f) return null
-      return {
-        lines: [
-          { text: floodDisplayName(f), cls: 'fxm-tip-title' },
-          { text: floodRowSub(f) },
-          ...(f.caveat ? [{ text: f.caveat }] : []),
-          { text: NOT_ALL_CLEAR, cls: 'fxm-tip-hint' },
-          { text: FLOOD_OVERVIEW.hoverOpen, cls: 'fxm-tip-hint' },
-        ],
-        clickable: true,
+    // the hit's kind in the flood layers (a marker, a group of floods, a gauge; not a hazard check)
+    switch (h.kind) {
+      case 'flood': {
+        const f = findFlood(h.id)
+        if (!f) return null
+        return {
+          lines: [
+            { text: floodDisplayName(f), cls: 'fxm-tip-title' },
+            { text: floodRowSub(f) },
+            ...(f.caveat ? [{ text: f.caveat }] : []),
+            { text: NOT_ALL_CLEAR, cls: 'fxm-tip-hint' },
+            { text: FLOOD_OVERVIEW.hoverOpen, cls: 'fxm-tip-hint' },
+          ],
+          clickable: true,
+        }
       }
-    }
-    if (h.kind === 'group') {
-      const p = Array.isArray(point) ? { x: point[0], y: point[1] } : (point as { x: number; y: number })
-      const n = Number(map.queryRenderedFeatures([p.x, p.y], { layers: FLOOD_CLUSTER_LAYERS.filter(has) })[0]?.properties?.point_count) || 0
-      return { lines: [{ text: fillCopy(FLOOD_OVERVIEW.hoverGroup, { n }), cls: 'fxm-tip-title' }, { text: FLOOD_OVERVIEW.hoverZoom, cls: 'fxm-tip-hint' }], clickable: true }
-    }
-    const pts = national?.gauges.length ? national.gauges : memberGauges(floodsShown())
-    const g = pts.find((x) => x.lid === h.id)
-    if (!g) return null
-    const d = GAUGE_CATEGORY_DISPLAY[g.observed_category] ?? GAUGE_CATEGORY_DISPLAY.unknown
-    const ws = useWorkspace.getState()
-    // the reading's own time, in the gauge's zone, with its age (official information keeps its own times; WFO-R7)
-    const reading = gaugeReadingLine(g.observed_ms ?? null, g.time_zone ?? null, clockFor(ws.workspace, ws.preset), Date.now())
-    return {
-      lines: [
-        { text: g.name, cls: 'fxm-tip-title' },
-        { text: gaugeLabel(g, ws.units) },
-        { text: fillCopy(FLOOD_OVERVIEW.hoverGaugeSource, { category: d.short }) },
-        { text: reading },
-        { text: FLOOD_OVERVIEW.hoverCheckSpot, cls: 'fxm-tip-hint' },
-      ],
-      clickable: true,
+      case 'group': {
+        const p = Array.isArray(point) ? { x: point[0], y: point[1] } : (point as { x: number; y: number })
+        const n = Number(map.queryRenderedFeatures([p.x, p.y], { layers: FLOOD_CLUSTER_LAYERS.filter(has) })[0]?.properties?.point_count) || 0
+        return { lines: [{ text: fillCopy(FLOOD_OVERVIEW.hoverGroup, { n }), cls: 'fxm-tip-title' }, { text: FLOOD_OVERVIEW.hoverZoom, cls: 'fxm-tip-hint' }], clickable: true }
+      }
+      default: {
+        const pts = national?.gauges.length ? national.gauges : memberGauges(floodsShown())
+        const g = pts.find((x) => x.lid === h.id)
+        if (!g) return null
+        const d = GAUGE_CATEGORY_DISPLAY[g.observed_category] ?? GAUGE_CATEGORY_DISPLAY.unknown
+        const ws = useWorkspace.getState()
+        // the reading's own time, in the gauge's zone, with its age (official information keeps its own times; WFO-R7)
+        const reading = gaugeReadingLine(g.observed_ms ?? null, g.time_zone ?? null, clockFor(ws.workspace, ws.preset), Date.now())
+        return {
+          lines: [
+            { text: g.name, cls: 'fxm-tip-title' },
+            { text: gaugeLabel(g, ws.units) },
+            { text: fillCopy(FLOOD_OVERVIEW.hoverGaugeSource, { category: d.short }) },
+            { text: reading },
+            { text: FLOOD_OVERVIEW.hoverCheckSpot, cls: 'fxm-tip-hint' },
+          ],
+          clickable: true,
+        }
+      }
     }
   }
 

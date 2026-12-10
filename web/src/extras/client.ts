@@ -1,6 +1,7 @@
 // Typed client for /api/extras/* (owner: optional-sources; CONTRACT "Optional sources"). Pure URL / area / time
 // helpers are exported for tests and for the hooks in hooks.ts.
 import { API_BASE, fetchJson, type FetchOptions } from '../api/client'
+import { hazardDef } from '../hazards/table'
 import type { IncidentManifest, IncidentSummary, Mode } from '../api/types'
 import type {
   CameraFrameResponse,
@@ -46,7 +47,9 @@ export function areaParams(q: ImageryQuery): URLSearchParams {
   if (q.atMs != null && Number.isFinite(q.atMs)) p.set('at_ms', String(Math.max(0, Math.round(q.atMs))))
   if (q.marginKm != null && Number.isFinite(q.marginKm)) p.set('margin_km', String(q.marginKm))
   if (q.families?.length) p.set('families', q.families.join(','))
-  if (q.hazard === 'flood') p.set('hazard', 'flood')
+  // the hazard table's ?hazard= value (none for fires, the default)
+  const hazardParam = q.hazard ? hazardDef(q.hazard).hazardParam : null
+  if (hazardParam) p.set('hazard', hazardParam)
   return p
 }
 

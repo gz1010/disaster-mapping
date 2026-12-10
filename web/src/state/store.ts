@@ -10,6 +10,8 @@
 // Decision 10: focusIncidentFromMap(id | null) focuses a prepared fire when the map zooms in on it and returns to the
 // overview when it zooms out (debounced, no build, no framing, no history step; `incidentSource: 'zoom'`). The last
 // shown fires' bundle data stay cached, so focusing or opening one again is instant.
+// Brief 7 (D16, critique F1): the run a fire opens by default is defaultRunOf (models/status.ts), never a run of a model
+// in testing; a run kept from before, a run picked with selectForecast and a forecast job's own result are unchanged.
 import { create } from 'zustand'
 import { bundleUrl, describeError, fetchJson, getAircraft, getIncident, getIncidents, getJob, getLiveStatus, isNotFound, postBuild, postForecast } from '../api/client'
 import type {
@@ -29,6 +31,7 @@ import type {
 } from '../api/types'
 import { CATALOG_LISTS, catalogApply, catalogFail, catalogPatch, catalogPending, EMPTY_CATALOG, listsForModes, type CatalogList, type CatalogState } from './catalog'
 import { PAST_YEAR, SEASON_MIN_ACRES, SEASON_YEAR } from './overview'
+import { defaultRunOf } from '../models/status'
 
 export type { CatalogList, CatalogState } from './catalog'
 
@@ -447,7 +450,8 @@ export const useStore = create<AppState>()((set, get) => {
     const url = (p: string) => bundleUrl(m.id, p, v)
     const prevRun = keepTime ? get().forecastRunId : null
     const keepRun = prevRun ? m.forecasts.find((f) => f.run_id === prevRun && f.status === 'ready') : undefined
-    const wanted = keepRun ?? m.forecasts.find((f) => f.status === 'ready') ?? null
+    // the run kept from before, else the default run: never a model in testing (brief 7 D16, models/status.ts)
+    const wanted = keepRun ?? defaultRunOf(m.forecasts)
     const failed: string[] = []
     const [timeseries, events, weather, detections, perimeters, forecast] = await Promise.all([
       bundleJson<TimeseriesFile>(url('timeseries.json'), 'timeseries.json', failed),
@@ -587,7 +591,8 @@ export const useStore = create<AppState>()((set, get) => {
         if (cached && shown?.status === 'ready' && shown.id === m.id && shown.built_ms === m.built_ms) {
           set({ manifest: m })
           const cur = get().forecastRunId
-          const newest = m.forecasts.find((f) => f.status === 'ready')
+          // the default run (brief 7 D16): the newest ready run that is not a model in testing
+          const newest = defaultRunOf(m.forecasts)
           if (newest && newest.run_id !== cur && !m.forecasts.some((f) => f.run_id === cur && f.status === 'ready')) await get().selectForecast(newest.run_id)
           else if (!cur && newest) await get().selectForecast(newest.run_id)
         } else await loadBundleFiles(m, token, Boolean(o.keepTime && same), latest)
@@ -931,7 +936,8 @@ export const useStore = create<AppState>()((set, get) => {
           set({ manifest: m })
           const cur = get().forecastRunId
           const curSummary = cur ? m.forecasts.find((f) => f.run_id === cur) : undefined
-          const newest = m.forecasts.find((f) => f.status === 'ready')
+          // the default run (brief 7 D16): the newest ready run that is not a model in testing
+          const newest = defaultRunOf(m.forecasts)
           if (cur && !curSummary) await get().selectForecast(newest?.run_id ?? null)
           else if (cur && curSummary && get().forecast && curSummary.issued_ms !== get().forecast?.issued_ms) await get().selectForecast(cur)
           else if (!cur && newest) await get().selectForecast(newest.run_id)

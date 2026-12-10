@@ -75,6 +75,7 @@ import { allFocusCandidates, CENTRAL_FRACTION, chipTargets, FocusHold, focusUnle
 import { boundsCenter, floodGoalFor, floodTarget, Framing, goalFor, isFloodTarget, latestPerimeter, LOWER48_BOUNDS, LOWER48_START, mapCovered, zoomForBounds, type CameraPose, type FrameGoal } from './framing'
 import { mapProfileOf, newestPerimeter, profileLayers, type MapProfile } from './fireProfile'
 import { floodMapMode, mountFloodLayers, type FloodLayersHandle } from './floodController'
+import { routeClick } from './mapModules'
 import { drapedLayers, HATCH_IMAGE, hatchImage, incidentLabelField, LAYER_GROUPS, LYR, SRC, topLayers, type MapTheme } from './layers'
 import { recordHoverLines, zoneHoverLines } from './hoverText'
 import { fmtLatLon, SelectionPin } from './markers'
@@ -1386,8 +1387,13 @@ export class MapController {
   }
 
   private requestGoal(kind: FrameGoal['kind']): FrameGoal | null {
-    if (kind === 'overview') return { key: 'overview:request', kind: 'overview', provisional: false, bounds: LOWER48_BOUNDS }
-    if (kind === 'flood') return floodGoalFor(openFloodSummary(useFlood.getState()), 'request')
+    // a frame kind (not a hazard check): the overview and the open flood have goals of their own
+    switch (kind) {
+      case 'overview':
+        return { key: 'overview:request', kind: 'overview', provisional: false, bounds: LOWER48_BOUNDS }
+      case 'flood':
+        return floodGoalFor(openFloodSummary(useFlood.getState()), 'request')
+    }
     const s = useStore.getState()
     const id = s.incidentId
     if (id == null) return null
@@ -1579,20 +1585,27 @@ export class MapController {
   private onClick(e: MapMouseEvent): void {
     const map = this.map
     const present = (ids: readonly string[]) => ids.filter((id) => map.getLayer(id))
-    const ws = useWorkspace.getState()
-    const incidentId = useStore.getState().incidentId
     // a camera icon opens that camera (extras/cameras.ts handles the click); it never selects a location
     const camLayers = present(EXTRAS_HOVER_LAYERS.cameras)
     if (camLayers.length && map.queryRenderedFeatures(e.point, { layers: camLayers }).length) return
-    // brief 5: in Floods a flood marker opens its view for the preset (D14), a group zooms in, a gauge checks its spot
-    if (floodMapMode() && this.floodClick(e)) return
+    // brief 7: each hazard's map module in the click order (map/mapModules.ts). Brief 5: in Floods a flood marker opens
+    // its view for the preset (D14), a group zooms in, a gauge checks its spot; the fire handling takes the rest
+    routeClick({ flood: () => floodMapMode() && this.floodClick(e), fire: () => this.fireClick(e) })
+  }
+
+  /** A click the flood layers left: fires, their events, the selected point (always handled). */
+  private fireClick(e: MapMouseEvent): boolean {
+    const map = this.map
+    const present = (ids: readonly string[]) => ids.filter((id) => map.getLayer(id))
+    const ws = useWorkspace.getState()
+    const incidentId = useStore.getState().incidentId
     // an unprepared fire's chip, or another fire's perimeter outline: its card (I3), no camera move, never a build;
     // Public opens that fire's view (brief 4 decision b)
     const cardId = this.cardTargetAt(e.point)
     if (cardId) {
       if (opensFireView()) openFireView(cardId)
       else ws.setFireCard(cardId)
-      return
+      return true
     }
     const evLayers = present([LYR.eventsCircle])
     const hit = evLayers.length ? map.queryRenderedFeatures(e.point, { layers: evLayers }) : []
@@ -1600,7 +1613,7 @@ export class MapController {
     const item = eid ? this.feed.get(eid) : undefined
     if (item) {
       selectFeedItem(item)
-      return
+      return true
     }
     // a fire marker or label (at every zoom, decision 10) opens its card (I3) and flies to it, never a location select
     const fireId = this.fireAt(e.point)
@@ -1608,20 +1621,20 @@ export class MapController {
       // a request, not a camera gesture: the moves that follow are the flight's and the card's (review round 2, R1)
       this.input.consumeClick()
       this.openFireFromOverview(fireId)
-      return
+      return true
     }
     // a group of fires: zoom in on it (brief 3, §14.11)
     const group = this.clusterAt(e.point)
     if (group) {
       this.zoomToCluster(group)
-      return
+      return true
     }
     // inside a fire: its own marker or label opens its card (Command); the Public fire view already shows the fire
     if (incidentId != null) {
       const own = present([LYR.incidentHit, LYR.incidentCircle, LYR.incidentLabel])
       if (own.length && map.queryRenderedFeatures(e.point, { layers: own }).length) {
         if (!opensFireView()) ws.setFireCard(incidentId)
-        return
+        return true
       }
     }
     // a click on the empty map closes an open fire card
@@ -1631,6 +1644,7 @@ export class MapController {
     const zid = zoneLayers.length ? map.queryRenderedFeatures(e.point, { layers: zoneLayers })[0]?.properties?.id : undefined
     useExtrasRuntime.getState().setZoneId(typeof zid === 'string' ? zid : null)
     ws.selectLocation({ lat: e.lngLat.lat, lon: e.lngLat.lng, source: 'click' })
+    return true
   }
 
   /** A click on the flood layers (brief 5); true when it meant something there. */
@@ -1638,23 +1652,26 @@ export class MapController {
     const h = this.floods.hit(e.point)
     if (!h) return false
     this.input.consumeClick()
-    if (h.kind === 'flood') {
-      if (h.id !== useFlood.getState().floodId) pickFlood(h.id, 'marker')
-      return true
+    // the hit's kind in the flood layers (a marker, a group of floods, a gauge; not a hazard check)
+    switch (h.kind) {
+      case 'flood':
+        if (h.id !== useFlood.getState().floodId) pickFlood(h.id, 'marker')
+        return true
+      case 'group':
+        useWorkspace.getState().setOverviewShowAll(false)
+        this.framing.explicit()
+        this.focusHold.release()
+        this.publishFraming()
+        this.floods.zoomToGroup(h, (center, zoom) => {
+          if (!this.destroyed) this.input.ours(() => this.map.easeTo({ center, zoom, duration: motionMs(700) }))
+        })
+        return true
+      default: {
+        const at = h.lngLat ?? [e.lngLat.lng, e.lngLat.lat]
+        useWorkspace.getState().selectLocation({ lat: at[1], lon: at[0], source: 'click' })
+        return true
+      }
     }
-    if (h.kind === 'group') {
-      useWorkspace.getState().setOverviewShowAll(false)
-      this.framing.explicit()
-      this.focusHold.release()
-      this.publishFraming()
-      this.floods.zoomToGroup(h, (center, zoom) => {
-        if (!this.destroyed) this.input.ours(() => this.map.easeTo({ center, zoom, duration: motionMs(700) }))
-      })
-      return true
-    }
-    const at = h.lngLat ?? [e.lngLat.lng, e.lngLat.lat]
-    useWorkspace.getState().selectLocation({ lat: at[1], lon: at[0], source: 'click' })
-    return true
   }
 
   private hideHover(): void {

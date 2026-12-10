@@ -19,7 +19,9 @@ import { BarChart3, Crosshair, Map as MapIcon, PanelBottomClose, PanelBottomOpen
 import { lazy, Suspense, useRef, useState } from 'react'
 import type { IncidentSummary } from '../../api/types'
 import { useSceneStore } from '../../scene/sceneStore'
-import { pickFlood, useFlood } from '../../state/flood'
+import { useOpenEvent } from '../../hazards/openEvent'
+import { byHazard } from '../../hazards/table'
+import { pickFlood } from '../../state/flood'
 import { useStore } from '../../state/store'
 import { isDemoBundle, useWorkspace } from '../../state/workspace'
 import { BottomDock } from '../BottomDock'
@@ -49,7 +51,8 @@ const Scene = lazy(() => import('../../scene/Scene'))
 function OpenFireFirst() {
   const pick = (f: IncidentSummary) => useWorkspace.getState().setFireCard(f.id)
   const hasCard = useWorkspace((s) => s.fireCardId != null)
-  const floods = useWorkspace((s) => s.hazard === 'flood')
+  // brief 7: the listed hazard picks each part through an exhaustive lookup (hazards/table.ts byHazard)
+  const hazard = useWorkspace((s) => s.hazard)
   return (
     <div className="mw fx-empty">
       <TopBar
@@ -70,25 +73,30 @@ function OpenFireFirst() {
       <main className={`fx-empty-main${hasCard ? ' has-card' : ''}`}>
         <section className="mw-panel fx-empty-list" aria-labelledby="fx-empty-title">
           <header className="mw-panel-head">
-            <h2 id="fx-empty-title">{floods ? 'Pick a flood' : 'Zoom in on a fire or pick one'}</h2>
+            <h2 id="fx-empty-title">{byHazard(hazard, { fire: 'Zoom in on a fire or pick one', flood: 'Pick a flood' })}</h2>
           </header>
           <p className="fx-empty-text">
-            {floods
-              ? `The 3D view shows one flood at a time: its NWS products, river gauges and water layers draped on the terrain. Pick one here (${FLOOD_OVERVIEW.listTitle.toLowerCase()}).`
-              : 'The 3D analysis shows one fire at a time. Zoom in on a fire on the map, or pick one here to see its agency record, then open it in 3D.'}
+            {byHazard(hazard, {
+              fire: 'The 3D analysis shows one fire at a time. Zoom in on a fire on the map, or pick one here to see its agency record, then open it in 3D.',
+              flood: `The 3D view shows one flood at a time: its NWS products, river gauges and water layers draped on the terrain. Pick one here (${FLOOD_OVERVIEW.listTitle.toLowerCase()}).`,
+            })}
           </p>
           <div className="fx-empty-actions">
             <button type="button" className="mw-btn" onClick={() => switchWorkspace('map')}>
               <MapIcon size={14} /> Back to the map
             </button>
           </div>
-          {floods ? <FloodList onPick={(f) => pickFlood(f.id, 'list')} /> : <OverviewList onPick={pick} />}
+          {byHazard(hazard, { fire: <OverviewList onPick={pick} />, flood: <FloodList onPick={(f) => pickFlood(f.id, 'list')} /> })}
         </section>
-        {hasCard && !floods && (
-          <div className="fx-empty-card">
-            <FireCard />
-          </div>
-        )}
+        {hasCard &&
+          byHazard(hazard, {
+            fire: (
+              <div className="fx-empty-card">
+                <FireCard />
+              </div>
+            ),
+            flood: null,
+          })}
       </main>
       {/* the fixed copy every view keeps (review H5-M1 / H5-DF-2): its own row at the bottom, never over the list */}
       <footer className="fx-empty-foot">
@@ -120,12 +128,10 @@ function EntryControls({ narrow, dockFull, onDock, sheetOpen, onSheet }: { narro
 }
 
 export default function ForensicWorkspace() {
-  const noFire = useStore((s) => s.incidentId == null)
-  const flood = useFlood((s) => s.floodId != null)
-  // fire and flood are never open together (state/flood.ts); a flood gets its own 3D branch
-  if (flood && noFire) return <FloodForensic />
-  if (noFire) return <OpenFireFirst />
-  return <ForensicScene />
+  // one event at a time (hazards/openEvent.ts); each hazard has its own 3D branch
+  const event = useOpenEvent()
+  if (event == null) return <OpenFireFirst />
+  return byHazard(event.hazard, { fire: <ForensicScene />, flood: <FloodForensic /> })
 }
 
 function ForensicScene() {

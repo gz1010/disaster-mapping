@@ -1,5 +1,6 @@
 // The three views of the header switch (brief 2 C-R8): Public and Command (the map workspace's presets) and Forensic.
 // Pure mapping (views.test.ts) plus the switch action.
+import { hazardDef, HAZARDS, type Hazard, type HazardDef } from '../../hazards/table'
 import { useWorkspace, type Preset, type Workspace } from '../../state/workspace'
 import { switchWorkspace } from './handoff'
 
@@ -10,11 +11,11 @@ export type View = 'public' | 'command' | 'forensic'
  *  remounts. */
 export type MapChrome = 'overview' | 'public-fire' | 'command-fire' | 'public-flood' | 'command-flood'
 
-/** The chrome for the open event (null = none: the overview) and the preset. */
-export function mapChromeOf(event: 'fire' | 'flood' | null, preset: Preset): MapChrome {
+/** The chrome for the open event's hazard (null = none: the overview) and the preset, from the hazard table (brief 7;
+ *  `table` is for tests). */
+export function mapChromeOf(event: Hazard | null, preset: Preset, table: readonly HazardDef[] = HAZARDS): MapChrome {
   if (event == null) return 'overview'
-  if (event === 'flood') return preset === 'command' ? 'command-flood' : 'public-flood'
-  return preset === 'command' ? 'command-fire' : 'public-fire'
+  return hazardDef(event, table).chromes[preset]
 }
 
 /** The atmosphere's edge gradients for a chrome (map/MapAtmosphere.tsx data-edges): a flood view uses its fire twin's. */
