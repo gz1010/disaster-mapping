@@ -45,6 +45,7 @@ import { DisplaySection } from './ZoomDimmingSwitch'
 import { withTerms } from '../glossary/withTerms'
 import { LayerInfoButton } from '../layerinfo/LayerInfoButton'
 import { MAP_LAYER_INFO } from '../layerinfo/layerInfoKeys'
+import { useMapRuntime } from '../../map/mapStore'
 
 const BASEMAPS: { value: Basemap; desc: string }[] = [
   { value: 'dark', desc: 'Subdued roads and places; fire layers stand out' },
@@ -74,9 +75,20 @@ const UNITS: { value: Units; label: string; tip: string }[] = [
   { value: 'metric', label: 'Metric', tip: 'km/h, m, km, °C, hectares' },
 ]
 
+/** A layer's own time for its card's "How old" line, as the map legend has it: the observed fire's time, the newest
+ *  perimeter drawn, the forecast's issue time; null for the others. */
+function useShownTime(k: MapLayerKey): string | null {
+  const tf = useTimeFormat()
+  const drawn = useMapRuntime((s) => (k === 'observed' ? s.overlays.observed.asOfMs : k === 'perimeters' ? s.overlays.perimeter.latestMs : null))
+  const issued = useStore((s) => (k === 'forecast' ? (s.forecast?.issued_ms ?? null) : null))
+  const ms = drawn ?? issued
+  return ms ? fmtAt(ms, tf, { zone: true }) : null
+}
+
 function LayerRow({ k, label, desc, bare }: { k: MapLayerKey; label: string; desc: string; bare?: boolean }) {
   const on = useWorkspace((s) => s.mapLayers[k])
   const setMapLayer = useWorkspace((s) => s.setMapLayer)
+  const shown = useShownTime(k)
   const row = (
     <div className="li-row">
       <label className="mw-check-row">
@@ -86,7 +98,7 @@ function LayerRow({ k, label, desc, bare }: { k: MapLayerKey; label: string; des
           <span className="mw-check-desc">{desc}</span>
         </span>
       </label>
-      <LayerInfoButton layer={MAP_LAYER_INFO[k]} label={label} />
+      <LayerInfoButton layer={MAP_LAYER_INFO[k]} label={label} shown={shown} />
     </div>
   )
   return bare ? row : <li>{row}</li>

@@ -14,8 +14,9 @@
 //     Oregon's evacuation level names ("Be Ready", "Be Set", "Go Now") were checked the same day in Oregon OEM's news
 //     release of May 24, 2024 (the PDF linked below). Every NWS link answered that day, each with its own entry.
 //     The NWCG glossary (https://www.nwcg.gov/publications/pms205) answered "503 Service Temporarily Unavailable" for
-//     its whole site, twice, so its link is dropped (PLAN-7 §6.5: a link that fails is dropped, not guessed); the nine
-//     terms PLAN-7 marks (NWCG) keep `official: NWCG`, which is undefined until the link is checked again.
+//     its whole site twice that morning, then 200 with its own page ("NWCG Glossary of Wildland Fire, PMS 205") on the
+//     one later check the same day, so the nine terms PLAN-7 marks (NWCG) link to it. NWCG_LINK_CHECKED drops the
+//     link again if it stops answering (PLAN-7 §6.5: a link that fails is dropped, not guessed).
 // Words never give advice: "Warning" and "Watch" quote the NWS, and nothing here says when to leave.
 
 import { officialLink } from './glossaryCopy'
@@ -66,9 +67,9 @@ export interface GlossaryTerm {
 
 const NWCG_URL = 'https://www.nwcg.gov/publications/pms205'
 const NWS_GLOSSARY_URL = 'https://forecast.weather.gov/glossary.php'
-/** NWCG's glossary (PMS 205): undefined while its link is not confirmed (it answered 503 on 2026-12-10). Set it back to
- *  `{ issuer: 'NWCG', url: NWCG_URL }` once the page answers, and the nine NWCG terms show the link again. */
-export const NWCG_LINK_CHECKED = false
+/** NWCG's glossary (PMS 205): confirmed on 2026-12-10 (503 twice, then 200 with its page). False drops the link from
+ *  the nine NWCG terms (a link that fails is dropped, not guessed). */
+export const NWCG_LINK_CHECKED = true
 const NWCG: OfficialDefinition | undefined = NWCG_LINK_CHECKED ? { issuer: 'NWCG', url: NWCG_URL } : undefined
 const nwsWord = (word: string): OfficialDefinition => ({ issuer: 'NWS', url: `${NWS_GLOSSARY_URL}?word=${word}` })
 const OREGON_LEVELS: OfficialDefinition = {

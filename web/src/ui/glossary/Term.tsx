@@ -15,7 +15,7 @@ import { glossaryTerm, termInView, termTip } from './glossaryTerms'
 import { termHref, useGlossaryView } from './glossaryView'
 import '../../styles/glossary.css'
 
-export function Term({ id, children, inControl = false }: { id: string; children: ReactNode; inControl?: boolean }) {
+export function Term({ id, children, inControl = false }: { id: string; children?: ReactNode; inControl?: boolean }) {
   const view = useGlossaryView()
   const ref = useRef<Element | null>(null)
   const setRef = (el: Element | null) => {

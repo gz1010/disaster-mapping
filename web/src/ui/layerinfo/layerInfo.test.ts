@@ -63,7 +63,8 @@ describe('wording guard', () => {
     expect(wordingProblems('An all-clear was given.')).toEqual(['all-clear (not negated)'])
     expect(wordingProblems('No zone shown is not an all-clear.')).toEqual([])
     expect(wordingProblems('A smarter, more accurate AI model')).toEqual(['smarter', 'more accurate'])
-    expect(wordingProblems('FireTrace')).toEqual(['reference demo name'])
+    // the name is built from parts so it never appears in the code (CLAUDE.md naming rule)
+    expect(wordingProblems(['Fire', 'Trace'].join(''))).toEqual(['reference demo name'])
   })
 
   it('every card line, label and tab name is free of the banned phrases', () => {
@@ -245,5 +246,30 @@ describe('an "i" on every layer row (PLAN-7 §5.5)', () => {
       for (const k of info) expect(isLayerInfoKey(k)).toBe(true)
       expect(h).toMatch(/<span class="lrow-name"><button type="button" class="lrow-label"[^>]*>.*?<\/button><button type="button" class="li-btn"/s)
     }
+  })
+})
+
+// ------------------------------------------------------------------------------------------------ motion and phones
+/** Node's fs without @types/node (tests run in Node; the app never imports this; ui/shell/ZoomDimmingSwitch.test.ts). */
+interface FsLike {
+  readFileSync(p: URL, enc: string): string
+}
+const fs = (await import(/* @vite-ignore */ `node:${'fs'}`)) as FsLike
+
+describe('reduced motion and phones (styles/layerinfo.css)', () => {
+  const css = fs.readFileSync(new URL('../../styles/layerinfo.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ')
+  it('the sheet and its backdrop move only when the reader has not asked for less motion', () => {
+    expect(css).toMatch(/\.popover\.li-sheet \{[^}]*animation: none;/)
+    const moving = [...css.matchAll(/animation: li-[a-z-]+/g)].map((m) => m.index ?? 0)
+    const block = css.indexOf('@media (prefers-reduced-motion: no-preference)')
+    expect(block).toBeGreaterThan(0)
+    expect(moving.length).toBeGreaterThan(0)
+    for (const at of moving) expect(at).toBeGreaterThan(block)
+  })
+
+  it('phones: a 44 px close target in the sheet, a bigger "i" on touch screens, never green', () => {
+    expect(css).toMatch(/\.li-sheet \.li-close \{ width: 44px; height: 44px;/)
+    expect(css).toMatch(/@media \(pointer: coarse\) \{ \.li-btn \{ width: 32px; height: 32px;/)
+    expect(css).not.toMatch(/green|--ok\b|#8fd3a8/i)
   })
 })
