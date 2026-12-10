@@ -1,0 +1,72 @@
+{
+  "app_commit": null,
+  "app_version": "0.1.0",
+  "end_ms": 1797187800000,
+  "files": [
+    {
+      "bytes": 120885,
+      "name": "arrival_p10.u16.npz",
+      "sha256": "b1035e57aafdbede9d8b0a641d716367b27b6983b998d84a86cb25772de5095f"
+    },
+    {
+      "bytes": 101831,
+      "name": "arrival_p50.u16.npz",
+      "sha256": "fe86bf32f5a22ad43af14fef150a512aa112a24c164f29458f180a8719e2e791"
+    },
+    {
+      "bytes": 78803,
+      "name": "arrival_p90.u16.npz",
+      "sha256": "9ad46a61ee2febd042aa45c90d6b6dd772e872ea01e31eaab5b8d09efeb1d82a"
+    },
+    {
+      "bytes": 20362,
+      "name": "burn_count.u8.npz",
+      "sha256": "441ef198e8e488b4eb23b3b977f4ea2e7a0a754c1dc15ee2137a48e2ed94ebc6"
+    },
+    {
+      "bytes": 16106,
+      "name": "burned_count_24h.u8.npz",
+      "sha256": "4664fe7521c9dc1b1121e790c42f6d628dfd9a98cd88e216aa349fb8a50b5d5e"
+    },
+    {
+      "bytes": 19652,
+      "name": "burned_count_48h.u8.npz",
+      "sha256": "80d7d2a3762ca6cbb009db5fdd764e4d278604a7d0d714cd9dc67cc0bcccb929"
+    },
+    {
+      "bytes": 216344,
+      "name": "flame_length_p50.f16.npz",
+      "sha256": "1b8d967065a96ff6cea6ad3e57005834b41ea80d90da0ac54c9d1c903f507f13"
+    },
+    {
+      "bytes": 8782,
+      "name": "forecast.json",
+      "sha256": "4802f9d1f5f425750dcd1d650e7f9451d10a0a069f2e7f943ce07114d08b7262"
+    }
+  ],
+  "hazard": "fire",
+  "id": "fire/fixture-live/fx-001",
+  "issued_ms": 1796928840000,
+  "issuer": "Disaster Mapping (pyretechnics 2026.8.10)",
+  "kind": "model",
+  "link": null,
+  "metrics_version": 1,
+  "mode": "live",
+  "model_status": "default",
+  "models": [
+    "gfs025"
+  ],
+  "product": "spread_ensemble",
+  "providers": [
+    "fixture"
+  ],
+  "recorded_ms": 1796932440000,
+  "region": null,
+  "settings_hash": "8828c90acf1011ec",
+  "shown": true,
+  "source": "fixture:synthetic-gfs025",
+  "start_ms": 1796928600000,
+  "status": "recorded",
+  "where_id": "fixture-live",
+  "where_name": "Cedar Canyon Fire"
+}

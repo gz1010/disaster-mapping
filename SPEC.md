@@ -602,6 +602,25 @@ model output.
 timeout), `records/<hazard>/<yyyy>/<mm>/<safe id>/record.json` plus compact payloads, `promotions.jsonl` and
 `removed.jsonl` (PLAN-7 §4.6). Every record has `mode` `live` (made before the period it covers) or `historical` (a
 back-test made afterwards). Config: `FIRE3D_LEDGER` (default on), `FIRE3D_LEDGER_MAX_MB` (1024; a warning at 80 %).
+As built (brief 7, backend-ledger; `docs/redesign/contract7/backend-ledger.md`):
+
+- *What is recorded*, each by one guarded call that logs a failure and never fails its caller: every ready fire run
+  (`spread/ensemble.py`, right after the run is marked ready; `run_forecast(ledger=False)` skips it), again before the
+  live loop prunes a run (`ensure_fire_run`), each new NWS gauge forecast issue and each NWM series reference time of a
+  flood bundle (build, append, refresh), and each model's series at the fire from a live model comparison
+  (`weather/compare.py` `after_fetch`). Fixture weather (`fixture:`) is recorded with provider `fixture` and names no
+  anchor model. A record's `model_status` is the lowest status among its models.
+- *The live loop and shadow runs:* a run whose ensemble is a shadow model never stands in for the loop's own run
+  (`needs_forecast`), and pruning keeps the 4 newest regular and, apart from them, the 2 newest shadow runs.
+- *Thinning* (`ledger thin`, and at most hourly after a write): fire-run maps older than 30 days keep one run per 6 h
+  per fire and weather set (older than 365 days, one per UTC day); while over the cap, the oldest records' maps go
+  first. A thinned record keeps `record.json` and its small JSON payload, with `status "thinned"`; nothing is deleted.
+- *Removal by provider* (`ledger remove --provider <id>`): records marked `removed`, payloads deleted, one line in
+  `removed.jsonl`; the routes hide them and the id is never recorded again.
+- *CLI:* `fire3d.cli ledger status [--reindex]` (records by hazard and mode, bytes, the cap, a warning line at 80 %),
+  `ledger backfill` (what is on disk and not recorded yet), `ledger thin [--max-mb N]`, `ledger remove --provider <id>`.
+- *Example answers* for the web tests are in `web/src/api/__fixtures__/ledger/` (`uv run python -m
+  fire3d.ledger.examples`); `backend/tests/test_ledger_fixtures.py` fails when they are out of date.
 
 **The download-cache cap** (`fire3d.http.trim_cache`): the folders `data/cache/http/`, `opera/`, `sentinel/` and
 `extras/sentinel2/` trim themselves, together, to `FIRE3D_CACHE_MAX_MB` (default 1024 MB): oldest written first, down

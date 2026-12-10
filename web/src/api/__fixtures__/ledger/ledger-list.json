@@ -1,0 +1,359 @@
+{
+  "records": [
+    {
+      "app_commit": null,
+      "app_version": "0.1.0",
+      "end_ms": 1797187800000,
+      "files": [
+        {
+          "bytes": 120885,
+          "name": "arrival_p10.u16.npz",
+          "sha256": "b1035e57aafdbede9d8b0a641d716367b27b6983b998d84a86cb25772de5095f"
+        },
+        {
+          "bytes": 101831,
+          "name": "arrival_p50.u16.npz",
+          "sha256": "fe86bf32f5a22ad43af14fef150a512aa112a24c164f29458f180a8719e2e791"
+        },
+        {
+          "bytes": 78803,
+          "name": "arrival_p90.u16.npz",
+          "sha256": "9ad46a61ee2febd042aa45c90d6b6dd772e872ea01e31eaab5b8d09efeb1d82a"
+        },
+        {
+          "bytes": 20362,
+          "name": "burn_count.u8.npz",
+          "sha256": "441ef198e8e488b4eb23b3b977f4ea2e7a0a754c1dc15ee2137a48e2ed94ebc6"
+        },
+        {
+          "bytes": 16106,
+          "name": "burned_count_24h.u8.npz",
+          "sha256": "4664fe7521c9dc1b1121e790c42f6d628dfd9a98cd88e216aa349fb8a50b5d5e"
+        },
+        {
+          "bytes": 19652,
+          "name": "burned_count_48h.u8.npz",
+          "sha256": "80d7d2a3762ca6cbb009db5fdd764e4d278604a7d0d714cd9dc67cc0bcccb929"
+        },
+        {
+          "bytes": 216344,
+          "name": "flame_length_p50.f16.npz",
+          "sha256": "1b8d967065a96ff6cea6ad3e57005834b41ea80d90da0ac54c9d1c903f507f13"
+        },
+        {
+          "bytes": 8782,
+          "name": "forecast.json",
+          "sha256": "4802f9d1f5f425750dcd1d650e7f9451d10a0a069f2e7f943ce07114d08b7262"
+        }
+      ],
+      "hazard": "fire",
+      "id": "fire/fixture-live/fx-001",
+      "issued_ms": 1796928840000,
+      "issuer": "Disaster Mapping (pyretechnics 2026.8.10)",
+      "kind": "model",
+      "link": null,
+      "metrics_version": 1,
+      "mode": "live",
+      "model_status": "default",
+      "models": [
+        "gfs025"
+      ],
+      "product": "spread_ensemble",
+      "providers": [
+        "fixture"
+      ],
+      "recorded_ms": 1796932440000,
+      "region": null,
+      "settings_hash": "8828c90acf1011ec",
+      "shown": true,
+      "source": "fixture:synthetic-gfs025",
+      "start_ms": 1796928600000,
+      "status": "recorded",
+      "where_id": "fixture-live",
+      "where_name": "Cedar Canyon Fire"
+    },
+    {
+      "app_commit": null,
+      "app_version": "0.1.0",
+      "end_ms": 1793876400000,
+      "files": [
+        {
+          "bytes": 2266,
+          "name": "series.json",
+          "sha256": "266c7c408704d8a8bbe8a3badb40bd3570269e4f7041df5c204bc2209bb127bb"
+        }
+      ],
+      "hazard": "flood",
+      "id": "nwm/fixture-flood/9900007/short_range/1793811600000",
+      "issued_ms": 1793811600000,
+      "issuer": "Synthetic fixture (shaped like: NOAA National Water Model (experimental model output))",
+      "kind": "model",
+      "link": "https://water.noaa.gov/about/nwm",
+      "metrics_version": 1,
+      "mode": "live",
+      "model_status": null,
+      "models": [],
+      "product": "nwm_series",
+      "providers": [
+        "fixture"
+      ],
+      "recorded_ms": 1796932440000,
+      "region": null,
+      "settings_hash": null,
+      "shown": true,
+      "source": "Synthetic fixture (shaped like: NOAA National Water Model (experimental model output))",
+      "start_ms": 1793815200000,
+      "status": "recorded",
+      "where_id": "fixture-flood",
+      "where_name": "Ridge Fork River flood"
+    },
+    {
+      "app_commit": null,
+      "app_version": "0.1.0",
+      "end_ms": 1793815200000,
+      "files": [
+        {
+          "bytes": 2700,
+          "name": "series.json",
+          "sha256": "466f42f2fb00c93c3bfb3afb9cc159f25b0fefe6c186f869784a5ce598c8a47d"
+        }
+      ],
+      "hazard": "flood",
+      "id": "nwm/fixture-flood/9900007/analysis_assimilation/1793811600000",
+      "issued_ms": 1793811600000,
+      "issuer": "Synthetic fixture (shaped like: NOAA National Water Model (experimental model output))",
+      "kind": "model",
+      "link": "https://water.noaa.gov/about/nwm",
+      "metrics_version": 1,
+      "mode": "live",
+      "model_status": null,
+      "models": [],
+      "product": "nwm_series",
+      "providers": [
+        "fixture"
+      ],
+      "recorded_ms": 1796932440000,
+      "region": null,
+      "settings_hash": null,
+      "shown": true,
+      "source": "Synthetic fixture (shaped like: NOAA National Water Model (experimental model output))",
+      "start_ms": 1793728800000,
+      "status": "recorded",
+      "where_id": "fixture-flood",
+      "where_name": "Ridge Fork River flood"
+    },
+    {
+      "app_commit": null,
+      "app_version": "0.1.0",
+      "end_ms": 1793876400000,
+      "files": [
+        {
+          "bytes": 2266,
+          "name": "series.json",
+          "sha256": "828485c31f9fc715a892307dd155b0ad3a638fe53658f596188fa903b9a28214"
+        }
+      ],
+      "hazard": "flood",
+      "id": "nwm/fixture-flood/9900004/short_range/1793811600000",
+      "issued_ms": 1793811600000,
+      "issuer": "Synthetic fixture (shaped like: NOAA National Water Model (experimental model output))",
+      "kind": "model",
+      "link": "https://water.noaa.gov/about/nwm",
+      "metrics_version": 1,
+      "mode": "live",
+      "model_status": null,
+      "models": [],
+      "product": "nwm_series",
+      "providers": [
+        "fixture"
+      ],
+      "recorded_ms": 1796932440000,
+      "region": null,
+      "settings_hash": null,
+      "shown": true,
+      "source": "Synthetic fixture (shaped like: NOAA National Water Model (experimental model output))",
+      "start_ms": 1793815200000,
+      "status": "recorded",
+      "where_id": "fixture-flood",
+      "where_name": "Ridge Fork River flood"
+    },
+    {
+      "app_commit": null,
+      "app_version": "0.1.0",
+      "end_ms": 1793815200000,
+      "files": [
+        {
+          "bytes": 2717,
+          "name": "series.json",
+          "sha256": "b19c30d6ea017eb5d9ceeecfc33efdb8b86555a39bfb5c108a22bd7daa332aa7"
+        }
+      ],
+      "hazard": "flood",
+      "id": "nwm/fixture-flood/9900004/analysis_assimilation/1793811600000",
+      "issued_ms": 1793811600000,
+      "issuer": "Synthetic fixture (shaped like: NOAA National Water Model (experimental model output))",
+      "kind": "model",
+      "link": "https://water.noaa.gov/about/nwm",
+      "metrics_version": 1,
+      "mode": "live",
+      "model_status": null,
+      "models": [],
+      "product": "nwm_series",
+      "providers": [
+        "fixture"
+      ],
+      "recorded_ms": 1796932440000,
+      "region": null,
+      "settings_hash": null,
+      "shown": true,
+      "source": "Synthetic fixture (shaped like: NOAA National Water Model (experimental model output))",
+      "start_ms": 1793728800000,
+      "status": "recorded",
+      "where_id": "fixture-flood",
+      "where_name": "Ridge Fork River flood"
+    },
+    {
+      "app_commit": null,
+      "app_version": "0.1.0",
+      "end_ms": 1794247200000,
+      "files": [
+        {
+          "bytes": 2538,
+          "name": "gauge.json",
+          "sha256": "9640bbe6ac261f4e1240729a5d04d6660b6139a587ab50bf10297a4fee95d709"
+        }
+      ],
+      "hazard": "flood",
+      "id": "flood/fixture-flood/ZZRF2/1793808000000",
+      "issued_ms": 1793808000000,
+      "issuer": "Example River Forecast Center (synthetic)",
+      "kind": "official",
+      "link": "https://water.noaa.gov/gauges/zzrf2",
+      "metrics_version": 1,
+      "mode": "live",
+      "model_status": null,
+      "models": [],
+      "product": "gauge_forecast",
+      "providers": [
+        "fixture"
+      ],
+      "recorded_ms": 1796932440000,
+      "region": null,
+      "settings_hash": null,
+      "shown": true,
+      "source": "Synthetic fixture (shaped like: NOAA National Water Prediction Service)",
+      "start_ms": 1793836800000,
+      "status": "recorded",
+      "where_id": "fixture-flood",
+      "where_name": "Ridge Fork River flood"
+    },
+    {
+      "app_commit": null,
+      "app_version": "0.1.0",
+      "end_ms": 1794247200000,
+      "files": [
+        {
+          "bytes": 2545,
+          "name": "gauge.json",
+          "sha256": "e4a20177c296db596ccd798cc1b766b69b41083b87a35fac3e4210a84397ec18"
+        }
+      ],
+      "hazard": "flood",
+      "id": "flood/fixture-flood/ZZRF1/1793808000000",
+      "issued_ms": 1793808000000,
+      "issuer": "Example River Forecast Center (synthetic)",
+      "kind": "official",
+      "link": "https://water.noaa.gov/gauges/zzrf1",
+      "metrics_version": 1,
+      "mode": "live",
+      "model_status": null,
+      "models": [],
+      "product": "gauge_forecast",
+      "providers": [
+        "fixture"
+      ],
+      "recorded_ms": 1796932440000,
+      "region": null,
+      "settings_hash": null,
+      "shown": true,
+      "source": "Synthetic fixture (shaped like: NOAA National Water Prediction Service)",
+      "start_ms": 1793836800000,
+      "status": "recorded",
+      "where_id": "fixture-flood",
+      "where_name": "Ridge Fork River flood"
+    },
+    {
+      "app_commit": null,
+      "app_version": "0.1.0",
+      "end_ms": 1794657600000,
+      "files": [
+        {
+          "bytes": 16259,
+          "name": "series.json",
+          "sha256": "074a31c09a957c3cdd0c0f95a61fb31bde465d8c0a0b2006d70607109bbad4d5"
+        }
+      ],
+      "hazard": "flood",
+      "id": "nwm/fixture-flood/9900007/medium_range_blend/1793793600000",
+      "issued_ms": 1793793600000,
+      "issuer": "Synthetic fixture (shaped like: NOAA National Water Model (experimental model output))",
+      "kind": "model",
+      "link": "https://water.noaa.gov/about/nwm",
+      "metrics_version": 1,
+      "mode": "live",
+      "model_status": null,
+      "models": [],
+      "product": "nwm_series",
+      "providers": [
+        "fixture"
+      ],
+      "recorded_ms": 1796932440000,
+      "region": null,
+      "settings_hash": null,
+      "shown": true,
+      "source": "Synthetic fixture (shaped like: NOAA National Water Model (experimental model output))",
+      "start_ms": 1793797200000,
+      "status": "recorded",
+      "where_id": "fixture-flood",
+      "where_name": "Ridge Fork River flood"
+    },
+    {
+      "app_commit": null,
+      "app_version": "0.1.0",
+      "end_ms": 1794657600000,
+      "files": [
+        {
+          "bytes": 16259,
+          "name": "series.json",
+          "sha256": "cf4dc281c151e135d5594a1130af6f9593a7dcf7d85dd64e9ad020a912e68eba"
+        }
+      ],
+      "hazard": "flood",
+      "id": "nwm/fixture-flood/9900004/medium_range_blend/1793793600000",
+      "issued_ms": 1793793600000,
+      "issuer": "Synthetic fixture (shaped like: NOAA National Water Model (experimental model output))",
+      "kind": "model",
+      "link": "https://water.noaa.gov/about/nwm",
+      "metrics_version": 1,
+      "mode": "live",
+      "model_status": null,
+      "models": [],
+      "product": "nwm_series",
+      "providers": [
+        "fixture"
+      ],
+      "recorded_ms": 1796932440000,
+      "region": null,
+      "settings_hash": null,
+      "shown": true,
+      "source": "Synthetic fixture (shaped like: NOAA National Water Model (experimental model output))",
+      "start_ms": 1793797200000,
+      "status": "recorded",
+      "where_id": "fixture-flood",
+      "where_name": "Ridge Fork River flood"
+    }
+  ],
+  "total": 9,
+  "next_cursor": null,
+  "served_ms": 1796932440000
+}

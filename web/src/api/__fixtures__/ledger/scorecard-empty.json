@@ -1,0 +1,377 @@
+{
+  "generated_ms": 1796860800000,
+  "metrics_version": 1,
+  "enabled": true,
+  "min_events": 2,
+  "min_forecasts": 16,
+  "backtest": {
+    "model": "pyretechnics 2026.8.10",
+    "metric": "growth_sorensen",
+    "leads_h": [
+      12,
+      24,
+      48,
+      72
+    ],
+    "weather": "archived HRRR (hindcast), no ERA5 fill",
+    "min_fires": 2,
+    "min_leads": 16,
+    "generated_ms": 1792765441275,
+    "regions": [
+      {
+        "region_id": "NWCC",
+        "region_name": "Northwest",
+        "status": "tested",
+        "in_sample": false,
+        "n_fires": 2,
+        "n_leads": 24,
+        "growth_sorensen": 0.255,
+        "growth_ratio_median": 0.26
+      },
+      {
+        "region_id": "NRCC",
+        "region_name": "Northern Rockies",
+        "status": "tested",
+        "in_sample": false,
+        "n_fires": 2,
+        "n_leads": 24,
+        "growth_sorensen": 0.341,
+        "growth_ratio_median": null
+      },
+      {
+        "region_id": "GBCC",
+        "region_name": "Great Basin",
+        "status": "tested",
+        "in_sample": false,
+        "n_fires": 2,
+        "n_leads": 28,
+        "growth_sorensen": 0.247,
+        "growth_ratio_median": 0.83
+      },
+      {
+        "region_id": "SWCC",
+        "region_name": "Southwest",
+        "status": "tested",
+        "in_sample": false,
+        "n_fires": 2,
+        "n_leads": 32,
+        "growth_sorensen": 0.351,
+        "growth_ratio_median": 1.84
+      },
+      {
+        "region_id": "SACC-SP",
+        "region_name": "Southern Plains",
+        "status": "tested",
+        "in_sample": false,
+        "n_fires": 2,
+        "n_leads": 24,
+        "growth_sorensen": 0.394,
+        "growth_ratio_median": 0.69
+      },
+      {
+        "region_id": "SACC-SE",
+        "region_name": "Southeast",
+        "status": "tested",
+        "in_sample": false,
+        "n_fires": 2,
+        "n_leads": 24,
+        "growth_sorensen": 0.193,
+        "growth_ratio_median": 0.35
+      },
+      {
+        "region_id": "RMCC",
+        "region_name": "Rocky Mountain",
+        "status": "untested",
+        "in_sample": null,
+        "n_fires": 0,
+        "n_leads": null,
+        "growth_sorensen": null,
+        "growth_ratio_median": null
+      },
+      {
+        "region_id": "EACC",
+        "region_name": "Eastern",
+        "status": "untested",
+        "in_sample": null,
+        "n_fires": 0,
+        "n_leads": null,
+        "growth_sorensen": null,
+        "growth_ratio_median": null
+      },
+      {
+        "region_id": "ONCC",
+        "region_name": "Northern California",
+        "status": "untested",
+        "in_sample": null,
+        "n_fires": 0,
+        "n_leads": null,
+        "growth_sorensen": null,
+        "growth_ratio_median": null
+      },
+      {
+        "region_id": "OSCC",
+        "region_name": "Southern California",
+        "status": "tested",
+        "in_sample": true,
+        "n_fires": 3,
+        "n_leads": 32,
+        "growth_sorensen": 0.433,
+        "growth_ratio_median": 1.85
+      }
+    ]
+  },
+  "live": [
+    {
+      "hazard": "fire",
+      "product": "spread_ensemble",
+      "kind": "model",
+      "model_id": "gfs025",
+      "label": "Fire spread model with GFS 31 weather",
+      "issuer": "Disaster Mapping (pyretechnics 2026.8.10)",
+      "model_status": "default",
+      "forecasts": 0,
+      "events": 0,
+      "scored": 0,
+      "first_ms": null,
+      "last_ms": null,
+      "state": "not_yet_tested"
+    },
+    {
+      "hazard": "fire",
+      "product": "spread_ensemble",
+      "kind": "model",
+      "model_id": "ecmwf_ifs025",
+      "label": "Fire spread model with ECMWF 51 weather",
+      "issuer": "Disaster Mapping (pyretechnics 2026.8.10)",
+      "model_status": "shown",
+      "forecasts": 0,
+      "events": 0,
+      "scored": 0,
+      "first_ms": null,
+      "last_ms": null,
+      "state": "not_yet_tested"
+    },
+    {
+      "hazard": "fire",
+      "product": "spread_ensemble",
+      "kind": "model",
+      "model_id": "ecmwf_aifs025",
+      "label": "Fire spread model with ECMWF AIFS 51 (AI) weather",
+      "issuer": "Disaster Mapping (pyretechnics 2026.8.10)",
+      "model_status": "shadow",
+      "forecasts": 0,
+      "events": 0,
+      "scored": 0,
+      "first_ms": null,
+      "last_ms": null,
+      "state": "not_yet_tested"
+    },
+    {
+      "hazard": "flood",
+      "product": "nwm_series",
+      "kind": "model",
+      "model_id": null,
+      "label": "NOAA National Water Model (river flow)",
+      "issuer": "NOAA/NWS National Water Center",
+      "model_status": null,
+      "forecasts": 0,
+      "events": 0,
+      "scored": 0,
+      "first_ms": null,
+      "last_ms": null,
+      "state": "not_yet_tested"
+    }
+  ],
+  "official": [
+    {
+      "hazard": "flood",
+      "product": "gauge_forecast",
+      "kind": "official",
+      "model_id": null,
+      "label": "NWS river forecasts",
+      "issuer": "National Weather Service (River Forecast Centers)",
+      "model_status": null,
+      "forecasts": 0,
+      "events": 0,
+      "scored": 0,
+      "first_ms": null,
+      "last_ms": null,
+      "state": "not_yet_tested"
+    }
+  ],
+  "historical_runs": 0,
+  "models": [
+    {
+      "id": "fire_spread",
+      "title": "Fire spread model (pyretechnics)",
+      "kind": "fire_model",
+      "maker": "Spatial Informatics Group's open-source pyretechnics library (Eclipse Public License 2.0), run by Disaster Mapping",
+      "status": "default",
+      "what": "Simulates how a fire grows with wind, slope and fuels, 31 to 51 times with slightly different weather, and counts how many runs reach each spot.",
+      "inputs": [
+        "Terrain (USGS 3DEP)",
+        "Fuels and canopy (LANDFIRE)",
+        "Weather (NOAA HRRR, then an ensemble)",
+        "The fire's mapped area and satellite heat detections at the start"
+      ],
+      "tested_on": "15 past fires in 2025 in seven of ten regions, with archived HRRR weather (docs/validation.md)",
+      "known_limits": [
+        "Firefighting is not simulated.",
+        "Embers (spotting) are off.",
+        "Fire spreading through neighbourhoods is not simulated.",
+        "Only two or three fires were tested per region.",
+        "Weather boxes of 3 to 25 km smooth out ridge and valley winds."
+      ],
+      "licence": "Eclipse Public License 2.0",
+      "credit": "pyretechnics by Spatial Informatics Group (Eclipse Public License 2.0)",
+      "terms_url": "https://github.com/pyregence/pyretechnics",
+      "last_tested": "2026-10-23",
+      "history": []
+    },
+    {
+      "id": "hrrr",
+      "title": "NOAA HRRR, 3 km, hourly (physics-based model)",
+      "kind": "weather_model",
+      "maker": "NOAA / NWS (NCEP)",
+      "status": "default",
+      "what": "NOAA's 3 km weather model, about 48 hours ahead. The fire forecast uses it for its first hours. Open-Meteo says this feed will end when NOAA releases RRFS version 2 (checked Dec 10, 2026).",
+      "inputs": [
+        "Global weather observations (ECMWF's or NOAA's own data assimilation)"
+      ],
+      "tested_on": "Tested with this fire model on 15 past fires of 2025, using archived HRRR forecasts (docs/validation.md).",
+      "known_limits": [
+        "Boxes of about 3 km: winds in ridges and valleys are smoothed out.",
+        "It reaches about 48 hours ahead."
+      ],
+      "licence": "Creative Commons Attribution 4.0 (CC BY 4.0)",
+      "credit": "NOAA NCEP HRRR, via Open-Meteo.com (CC BY 4.0)",
+      "terms_url": "https://open-meteo.com/en/licence",
+      "last_tested": "2026-10-23",
+      "history": []
+    },
+    {
+      "id": "rrfs_conus",
+      "title": "NOAA RRFS, 3 km, hourly (physics-based model)",
+      "kind": "weather_model",
+      "maker": "NOAA / NWS (NCEP)",
+      "status": "shadow",
+      "what": "NOAA's newer 3 km weather model, in service since Nov 3, 2026, 84 hours ahead. Used only when HRRR has no data. Not yet tested with this fire model.",
+      "inputs": [
+        "Global weather observations (ECMWF's or NOAA's own data assimilation)"
+      ],
+      "tested_on": "Not yet tested with this fire model.",
+      "known_limits": [
+        "Boxes of about 3 km: winds in ridges and valleys are smoothed out.",
+        "It reaches about 84 hours ahead.",
+        "Weather services keep it for about 92 days, so later checks need a copy saved at the time."
+      ],
+      "licence": "Creative Commons Attribution 4.0 (CC BY 4.0)",
+      "credit": "NOAA NCEP RRFS, via Open-Meteo.com (CC BY 4.0)",
+      "terms_url": "https://open-meteo.com/en/licence",
+      "last_tested": null,
+      "history": []
+    },
+    {
+      "id": "gfs_seamless",
+      "title": "NOAA GFS, about 13 km (physics-based model)",
+      "kind": "weather_model",
+      "maker": "NOAA / NWS (NCEP)",
+      "status": "default",
+      "what": "Fills the hours after the 3 km forecast ends.",
+      "inputs": [
+        "Global weather observations (ECMWF's or NOAA's own data assimilation)"
+      ],
+      "tested_on": "Not yet tested with this fire model.",
+      "known_limits": [
+        "Boxes of about 13 km: winds in ridges and valleys are smoothed out.",
+        "It reaches about 384 hours ahead."
+      ],
+      "licence": "Creative Commons Attribution 4.0 (CC BY 4.0)",
+      "credit": "NOAA NCEP GFS, via Open-Meteo.com (CC BY 4.0)",
+      "terms_url": "https://open-meteo.com/en/licence",
+      "last_tested": null,
+      "history": []
+    },
+    {
+      "id": "gfs025",
+      "title": "NOAA GFS ensemble, 31 runs (physics-based model)",
+      "kind": "weather_model",
+      "maker": "NOAA / NWS (NCEP)",
+      "status": "default",
+      "what": "Boxes of about 25 km, 3-hourly steps filled in to hourly by Open-Meteo. Weather services keep it for about 90 days.",
+      "inputs": [
+        "Global weather observations (ECMWF's or NOAA's own data assimilation)"
+      ],
+      "tested_on": "Not yet tested with this fire model.",
+      "known_limits": [
+        "Boxes of about 25 km: winds in ridges and valleys are smoothed out.",
+        "It computes every 3 hours; Open-Meteo fills in the hours between.",
+        "It reaches about 240 hours ahead.",
+        "No gusts.",
+        "Weather services keep it for about 90 days, so later checks need a copy saved at the time."
+      ],
+      "licence": "Creative Commons Attribution 4.0 (CC BY 4.0)",
+      "credit": "NOAA NCEP GFS ensemble, via Open-Meteo.com (CC BY 4.0)",
+      "terms_url": "https://open-meteo.com/en/licence",
+      "last_tested": null,
+      "history": []
+    },
+    {
+      "id": "ecmwf_ifs025",
+      "title": "ECMWF IFS ensemble, 51 runs (physics-based model)",
+      "kind": "weather_model",
+      "maker": "ECMWF",
+      "status": "shown",
+      "what": "Boxes of about 25 km, 3-hourly steps filled in to hourly by Open-Meteo. Weather services keep it for about 90 days.",
+      "inputs": [
+        "Global weather observations (ECMWF's or NOAA's own data assimilation)"
+      ],
+      "tested_on": "Not yet tested with this fire model.",
+      "known_limits": [
+        "Boxes of about 25 km: winds in ridges and valleys are smoothed out.",
+        "It computes every 3 hours; Open-Meteo fills in the hours between.",
+        "It reaches about 360 hours ahead.",
+        "No gusts.",
+        "Weather services keep it for about 90 days, so later checks need a copy saved at the time."
+      ],
+      "licence": "Creative Commons Attribution 4.0 (CC BY 4.0)",
+      "credit": "© 2026 European Centre for Medium-Range Weather Forecasts (ECMWF). Source: www.ecmwf.int. These forecasts are based on data and products of the European Centre for Medium-Range Weather Forecasts (ECMWF). This data is published under a Creative Commons Attribution 4.0 International (CC BY 4.0). https://creativecommons.org/licenses/by/4.0/. ECMWF does not accept any liability whatsoever for any error or omission in the data, their availability, or for any loss or damage arising from their use. Modified: filled in to hourly by Open-Meteo.com and cut to the fire area by Disaster Mapping. Weather data by Open-Meteo.com.",
+      "terms_url": "https://www.ecmwf.int/en/forecasts/datasets/open-data",
+      "last_tested": null,
+      "history": []
+    },
+    {
+      "id": "ecmwf_aifs025",
+      "title": "ECMWF AIFS ensemble, 51 runs (AI model)",
+      "kind": "weather_model",
+      "maker": "ECMWF",
+      "status": "shadow",
+      "what": "Another model, experimental: ECMWF's AI weather model. Boxes of about 25 km. It computes every 6 hours; Open-Meteo fills in the hours between. No gusts.",
+      "inputs": [
+        "Global weather observations (ECMWF's or NOAA's own data assimilation)"
+      ],
+      "tested_on": "Not yet tested with this fire model.",
+      "known_limits": [
+        "Boxes of about 25 km: winds in ridges and valleys are smoothed out.",
+        "It computes every 6 hours; Open-Meteo fills in the hours between.",
+        "It reaches about 360 hours ahead.",
+        "No gusts.",
+        "Weather services keep it for about 90 days, so later checks need a copy saved at the time.",
+        "AI models trained on past weather may smooth out the strongest winds; not yet checked here."
+      ],
+      "licence": "Creative Commons Attribution 4.0 (CC BY 4.0)",
+      "credit": "© 2026 European Centre for Medium-Range Weather Forecasts (ECMWF). Source: www.ecmwf.int. These forecasts are based on data and products of the European Centre for Medium-Range Weather Forecasts (ECMWF). This data is published under a Creative Commons Attribution 4.0 International (CC BY 4.0). https://creativecommons.org/licenses/by/4.0/. ECMWF does not accept any liability whatsoever for any error or omission in the data, their availability, or for any loss or damage arising from their use. Modified: filled in to hourly by Open-Meteo.com and cut to the fire area by Disaster Mapping. Weather data by Open-Meteo.com.",
+      "terms_url": "https://www.ecmwf.int/en/forecasts/datasets/open-data",
+      "last_tested": null,
+      "history": []
+    }
+  ],
+  "ledger": {
+    "records": 0,
+    "bytes": 0,
+    "cap_bytes": 1073741824,
+    "oldest_ms": null,
+    "newest_ms": null,
+    "warn": false
+  }
+}

@@ -55,11 +55,13 @@ CREATE TABLE IF NOT EXISTS records(
     id TEXT PRIMARY KEY, hazard TEXT NOT NULL, product TEXT NOT NULL, kind TEXT NOT NULL, mode TEXT NOT NULL,
     where_id TEXT NOT NULL, region TEXT, issuer TEXT, models TEXT NOT NULL, providers TEXT NOT NULL,
     model_status TEXT, shown INT NOT NULL, issued_ms INT NOT NULL, start_ms INT, recorded_ms INT NOT NULL,
-    status TEXT NOT NULL, bytes INT NOT NULL, path TEXT NOT NULL);
+    status TEXT NOT NULL, bytes INT NOT NULL, path TEXT NOT NULL, end_ms INT);
 CREATE INDEX IF NOT EXISTS records_hazard_where ON records(hazard, where_id, issued_ms);
 CREATE INDEX IF NOT EXISTS records_product ON records(product, issued_ms);
 CREATE INDEX IF NOT EXISTS records_mode ON records(mode, hazard);
 """
+INDEX_COLUMNS = ("id, hazard, product, kind, mode, where_id, region, issuer, models, providers, model_status, shown, "
+                 "issued_ms, start_ms, recorded_ms, status, bytes, path, end_ms")
 FILTERS = ("hazard", "where", "product", "model", "kind", "mode")
 
 
@@ -126,6 +128,9 @@ def connect(base: Path | None = None, *, create: bool = True) -> Iterator[sqlite
         conn.execute(f"PRAGMA busy_timeout={int(BUSY_TIMEOUT_S * 1000)}")
         conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript(SCHEMA)
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(records)")}
+        if "end_ms" not in cols:                       # an index made before the scorecard needed end_ms
+            conn.execute("ALTER TABLE records ADD COLUMN end_ms INT")
         yield conn
         conn.commit()
     finally:
@@ -138,11 +143,11 @@ def _row(rec: dict, rel: str, nbytes: int) -> tuple:
             orjson.dumps(list(rec.get("providers") or [])).decode(), rec.get("model_status"),
             1 if rec.get("shown", True) else 0, int(rec["issued_ms"]),
             None if rec.get("start_ms") is None else int(rec["start_ms"]), int(rec["recorded_ms"]), rec["status"],
-            int(nbytes), rel)
+            int(nbytes), rel, None if rec.get("end_ms") is None else int(rec["end_ms"]))
 
 
 def _insert(conn: sqlite3.Connection, rec: dict, rel: str, nbytes: int) -> None:
-    conn.execute(f"INSERT OR IGNORE INTO records VALUES ({','.join('?' * 18)})", _row(rec, rel, nbytes))
+    conn.execute(f"INSERT OR IGNORE INTO records({INDEX_COLUMNS}) VALUES ({','.join('?' * 19)})", _row(rec, rel, nbytes))
 
 
 def path_of(record_id: str, base: Path | None = None) -> str | None:
