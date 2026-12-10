@@ -14,8 +14,8 @@
 // draws, its own date; useSatelliteAtHandle, always now in Public); at a past step the chips of the layers that are
 // products of now (forecast area, FEMA, category map, model) say "now" with their own time (review WFP-R6).
 // Brief 7 (web-glossary-cards, PLAN-7 §6.5): each layer's chip or row has its "i" card (ui/layerinfo/: Is / Is not / How
-// old, ending with the layer's own date when the legend has it; one for the four gauge diamonds, after the last) and
-// its glossary words dotted. The flood markers, groups and "No satellite view" have no card of their own.
+// old, ending with the layer's own date when the legend has it, FEMA's effective dates included (review R3); one for
+// the four gauge diamonds, after the last) and its glossary words dotted. The flood markers, groups and "No satellite view" have no card of their own.
 import { ChevronDown, Info } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { openFloodSummary, useFlood } from '../state/flood'
@@ -29,7 +29,7 @@ import { useNow } from '../ui/hooks'
 import { PLAYBACK } from '../ui/timeline/floodPlaybackCopy'
 import { useWorkspace } from '../state/workspace'
 import { fmtDayDate } from '../lib/time'
-import { satLoginNote } from '../ui/public/floodView'
+import { nfhlEffective, satLoginNote } from '../ui/public/floodView'
 import {
   CATFIM_LABEL,
   CATFIM_UNAVAILABLE,
@@ -219,7 +219,7 @@ export function FloodLegend({ variant = 'row' }: { variant?: FloodLegendVariant 
             {withTerms(FLOOD_COMMAND.chipFloodplain)}
             {nowTag}
           </span>
-          <ChipInfoButton info={{ layer: 'floodplain', label: FLOOD_PUBLIC.layerFloodplain }} />
+          <ChipInfoButton info={{ layer: 'floodplain', label: FLOOD_PUBLIC.layerFloodplain, shown: nfhlEffective(view.nfhl, zone) }} />
         </li>
       )}
       {layers.catfim && (

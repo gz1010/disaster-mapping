@@ -6,7 +6,8 @@
 //     word. The two NWS fire-weather terms quote NWS's own words in a [data-verbatim] block, with the link, then the
 //     plain line;
 //   - ?term=<id>: the page scrolls to that word, marks it and moves focus to it (a dotted term on the page opens
-//     another word in place: state/page.ts replaces the entry, so one Back still returns to the map).
+//     another word in place: state/page.ts replaces the entry, so one Back still returns to the map);
+//   - a section button scrolls to its heading and moves focus there, so Tab goes on into its words (review R8).
 // Public lists none of the six model-only words (D17): not on the page, not in the search, not in the count; a link to
 // one of them (?page=glossary&term=aifs) opens the page at its top with nothing marked (glossaryPageModel.ts).
 import { ExternalLink, Search, X } from 'lucide-react'
@@ -27,7 +28,7 @@ import {
   quoteCaption,
   wordCount,
 } from './glossaryCopy'
-import { glossaryListing, glossaryTarget, sectionAnchorId } from './glossaryPageModel'
+import { glossaryListing, glossaryTarget, jumpToSection, sectionAnchorId } from './glossaryPageModel'
 import { officialLinkText, type GlossaryTerm } from './glossaryTerms'
 import { termAnchorId, useGlossaryView } from './glossaryView'
 import { TermText } from './TermText'
@@ -65,9 +66,8 @@ export default function GlossaryPage() {
     e.preventDefault()
     setQuery('')
   }
-  const jump = (id: string) => {
-    document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
-  }
+  // a section button scrolls to its heading and moves focus there (review R8)
+  const jump = (id: string) => jumpToSection(document, id, !prefersReducedMotion())
   return (
     <PageFrame title={GLOSSARY_TITLE} subtitle={GLOSSARY_SUBTITLE}>
       <div className="gl-page" data-view={view}>
@@ -109,7 +109,7 @@ export default function GlossaryPage() {
         {listing.shown === 0 && <p className="gl-empty">{noMatch(query)}</p>}
         {listing.sections.map((s) => (
           <section key={s.id} className="gl-section" aria-labelledby={sectionAnchorId(s.id)}>
-            <h2 className="gl-section-title" id={sectionAnchorId(s.id)}>
+            <h2 className="gl-section-title" id={sectionAnchorId(s.id)} tabIndex={-1}>
               {s.title}
             </h2>
             {s.terms.map((t) => (

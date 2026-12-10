@@ -1,7 +1,9 @@
 // The "i" on a legend or layer row (brief 7, PLAN-7 §6.5, §5.5; CONTRACT §18.4): a small button after the row's name
 // that opens the layer's card (ui/layerinfo/LayerInfoCard.tsx). Its name and tip say "How to read: {layer}". It sits
 // outside the row's own control (never inside a <label> or a row's toggle button), and its click never reaches the row.
-// Enter or Space opens the card, Esc closes it and focus comes back here.
+// Enter or Space opens the card, Esc closes it and focus comes back here. Its empty `title` keeps a row's own native
+// tooltip (a legend row's <li title>) off the "i", which has the app's tip "How to read: {layer}" (review R5; HTML: an
+// empty title says the ancestors' advisory text does not apply here).
 import { Info } from 'lucide-react'
 import { useCallback, useRef, useState, type MouseEvent } from 'react'
 import { howToReadLabel } from './howToRead'
@@ -35,6 +37,7 @@ export function LayerInfoButton({ layer, label, shown, className }: LayerInfoBut
         type="button"
         className={`li-btn${open ? ' is-open' : ''}${className ? ` ${className}` : ''}`}
         aria-label={name}
+        title=""
         aria-haspopup="dialog"
         aria-expanded={open}
         data-tip={open ? undefined : name}

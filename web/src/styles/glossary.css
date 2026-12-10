@@ -183,6 +183,16 @@
   scroll-margin-top: 64px;
 }
 
+/* a section button moves focus here (review R8): a ring for keyboard users only */
+.gl-section-title:focus {
+  outline: none;
+}
+
+.gl-section-title:focus-visible {
+  border-radius: var(--radius-sm);
+  box-shadow: var(--focus-ring);
+}
+
 .gl-entry {
   min-width: 0;
   padding: 10px 12px;

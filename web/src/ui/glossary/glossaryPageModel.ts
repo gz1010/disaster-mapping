@@ -1,5 +1,6 @@
 // What the glossary page lists (brief 7, PLAN-7 §6.5 and §5.5; ui/glossary/GlossaryPage.tsx). Pure: the page's
-// sections for a view and a search, its count, and the term a ?term= link scrolls to.
+// sections for a view and a search, its count, the term a ?term= link scrolls to, and where a section button takes
+// focus.
 //   - The view decides the list: Public leaves out the six model-only terms (D17), from the page, its search and its
 //     count alike.
 //   - A ?term= id that is unknown, or hidden in this view (?page=glossary&term=aifs in Public), is no target: the page
@@ -39,4 +40,14 @@ export function glossaryTarget(termParam: string | null | undefined, view: Gloss
 /** The element id of a section heading on the page. */
 export function sectionAnchorId(id: GlossaryGroup): string {
   return `gl-group-${id}`
+}
+
+/** A section button (review R8): scroll to the section's heading and move focus to it (the heading has tabIndex -1),
+ *  so the next Tab goes into that section's words, not to the next button. Returns whether the heading was found. */
+export function jumpToSection(doc: Pick<Document, 'getElementById'>, headingId: string, smooth: boolean): boolean {
+  const el = doc.getElementById(headingId)
+  if (!el) return false
+  el.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' })
+  el.focus({ preventScroll: true })
+  return true
 }

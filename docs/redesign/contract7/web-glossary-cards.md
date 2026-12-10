@@ -70,6 +70,10 @@ the names later roles use and every place the build differs from PLAN-7.
     a table row lists several keys;
   - `howToRead`, `howOldLine(line, shown)` ("… Shown: {time}.");
   - `LINE_LABELS`, `HOW_TO_READ_TAB`, `howToReadLabel(label)`, `CLOSE_CARD`.
+- `shownTimes.ts` (fix of review R3): `floodKeyShown(item, { fim, nfhl, tf, nowMs })` for the Public flood key (the
+  item's own time, else FEMA's effective dates or the NWS forecast's issue time) and `forensicShown(key, issuedMs, tf)`
+  for Forensic's forecast row.
+- `cardFocus.ts` (fix of review R1): `CARD_GLOSSARY_LINKS`, `opensInPlace(e)`, `focusOpenerFirst(target, e, anchor)`.
 - `cardLines.ts`: `cardLines(layer, shown, view)` marks each glossary word once across the three lines, with one local
   Set. `cardTermOf(label, view)` finds the glossary word in a row's name.
 - **`<LayerInfoButton layer label shown? className?>`**:
@@ -77,6 +81,7 @@ the names later roles use and every place the build differs from PLAN-7.
   - `aria-label` and `data-tip` "How to read: {label}", `aria-haspopup="dialog"`, `aria-expanded`,
     `data-layer-info={layer}`;
   - its click stops propagation;
+  - an empty `title`, so a legend row's own native tooltip (`<li title>`) stays off the "i" (fix of review R5);
   - `shown` is the layer's own time, already formatted in the view's zone and clock.
 - **`LayerInfoCard`** (`layer, label, shown?, anchor, onClose`), on wide screens:
   - the shared `Popover` (class `popover li-card`), 320 px wide;
@@ -89,27 +94,30 @@ the names later roles use and every place the build differs from PLAN-7.
 - **`LayerInfoCard`**, both forms:
   - The title gets focus a frame after opening, with no ring: it is not a control.
   - On close, focus goes back to the "i" when it was inside the card or nowhere.
-  - The card closes when a page opens over the app, for example from a dotted word.
+  - The card closes when a page opens over the app, for example from a dotted word. Just before, focus moves to the
+    "i" (`cardFocus.ts` `focusOpenerFirst`, from the card body's click capture), so the page takes the "i" as its
+    opener and focus returns there when the glossary closes (fix of review R1).
 - `LayerInfoCardBody` holds the title, the close button and the tabs. The tablist (Left / Right / Home / End) shows only
   from two tabs; one tab shows as a small "How to read" label. Under the lines, "Words explained: {word} ›" links to the
   row's own glossary word.
 - `styles/layerinfo.css`:
   - no new colours;
   - the sheet and the backdrop animate only under `prefers-reduced-motion: no-preference`;
-  - the "i" is 32 px under `pointer: coarse`.
+  - the "i" is 32 px under `pointer: coarse`, the Forensic row "i" included (its own touch rule after its 20 px
+    desktop rule; fix of review R2).
 
 ### Where the "i" is (§5.5)
 
 | File | Rows with an "i" (card key) | Shown time passed |
 |---|---|---|
 | `map/MapLegend.tsx` (compact chips / inline rows) | NWS fire weather (`nws-fire-weather`), observed, forecast, heat detections, perimeter / latest perimeter, other or prepared perimeters (`perimeters`), selected location, each optional source (`EXTRAS_LAYER_INFO`), aerial photos (`imagery`) | observed time, forecast issue, newest perimeter, photo date |
-| `map/FloodLegend.tsx` (view chips, overview rows) | satellite, forecast area, warnings, the gauge diamonds (one "i" after the last), FEMA floodplain, CatFIM, model, high-flow, selected location; on the overview the diamonds and the warning area | satellite date, forecast reference |
+| `map/FloodLegend.tsx` (view chips, overview rows) | satellite, forecast area, warnings, the gauge diamonds (one "i" after the last), FEMA floodplain, CatFIM, model, high-flow, selected location; on the overview the diamonds and the warning area | satellite date, forecast reference, FEMA effective dates |
 | `ui/shell/LayersPanel.tsx` | the six "Wildfire layers" rows, the three "Official and optional sources" rows, the flood overview's gauges | observed time, newest perimeter, forecast issue |
 | `ui/shell/FloodLayersPanel.tsx` | every flood toggle, evacuation zones | — |
-| `ui/LayersTab.tsx` | all 18 Forensic fire rows | — |
+| `ui/LayersTab.tsx` | all 18 Forensic fire rows | forecast issue |
 | `ui/forensic-flood/FloodLayersTab.tsx` | all 13 Forensic flood rows | satellite day, FEMA effective date |
 | `ui/public/FireKey.tsx` | the perimeter item (also the "no perimeter" items) | the perimeter's time |
-| `ui/public/FloodKey.tsx` | satellite (incl. picture / none / unavailable / checking), forecast area (incl. unavailable / checking), channel, warning, floodplain | the satellite's time |
+| `ui/public/FloodKey.tsx` | satellite (incl. picture / none / unavailable / checking), forecast area (incl. unavailable / checking), channel, warning, floodplain | the satellite's time, forecast issue, FEMA effective dates |
 
 The Command panels' "i" is outside the `<label>`, in a `div.li-row`. In Forensic rows the name column becomes
 `span.lrow-name` (the toggle button, then the "i"), so the slider and % keep their widths and the "i"s line up. While a
@@ -153,3 +161,11 @@ card is open, the map legend's own details popout ignores the card's clicks and 
    - `ui/menu/AppMenu.test.ts`: a slot is empty or one real `app-menu-item` control.
 8. `map/FloodLegend.test.ts` compares chip text with tags stripped: "NWM" in "Model (NWM, experimental)" is now a dotted
    link.
+9. **A third strings file, `ui/glossary/glossaryCopy.ts`** (review R7): CONTRACT §18.6 lists only `glossaryTerms.ts`
+   and `howToRead.ts`. This file holds the page's title, subtitle, search label, placeholder and tip, the section-nav
+   label, the clear button, the no-match line, the word count, the quote caption, "(opens in a new tab)" and the menu
+   item's label and sub-line, all as the plan words them. The wording guard (`layerInfo.test.ts`) checks every string
+   it exports, a sample of each of its functions, and the section headings `GLOSSARY_GROUPS`.
+10. **Section buttons move focus** (review R8): a section button on the glossary page scrolls to its heading and
+    focuses it (`h2` with `tabIndex={-1}`, `glossaryPageModel.ts` `jumpToSection`), so the next Tab goes into that
+    section's words.

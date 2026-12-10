@@ -15,7 +15,7 @@ import { stripVerbatim } from '../shell/floodCopy'
 import { restoreSsrState, ssrState } from '../ssr.testutil'
 import { MENU_LABEL, MENU_SUB, noMatch, wordCount } from './glossaryCopy'
 import GlossaryPage from './GlossaryPage'
-import { glossaryListing, glossaryTarget } from './glossaryPageModel'
+import { glossaryListing, glossaryTarget, jumpToSection, sectionAnchorId } from './glossaryPageModel'
 import { GLOSSARY_GROUPS } from './glossaryTerms'
 import { glossaryViewOf } from './glossaryView'
 import { Term } from './Term'
@@ -153,6 +153,26 @@ describe('the page', () => {
 
   it('the no-match line', () => {
     expect(noMatch(' zzz ')).toBe('No word matches “zzz”.')
+  })
+
+  it('a section button scrolls to its heading and moves focus there, so Tab goes on into its words (review R8)', () => {
+    view('command')
+    const h = html(createElement(GlossaryPage))
+    // every section heading can take focus from code (not from Tab)
+    const heads = [...h.matchAll(/<h2 class="gl-section-title" id="([^"]+)" tabindex="-1">/g)].map((m) => m[1])
+    expect(heads).toEqual(GLOSSARY_GROUPS.map((g) => sectionAnchorId(g.id)))
+    // jumpToSection: scroll (smooth unless the reader asked for less motion), then focus without a second scroll
+    const calls: string[] = []
+    const heading = {
+      scrollIntoView: (o: ScrollIntoViewOptions) => void calls.push(`scroll ${o.block} ${o.behavior}`),
+      focus: (o?: FocusOptions) => void calls.push(`focus ${o?.preventScroll}`),
+    }
+    const doc = { getElementById: (id: string) => (id === sectionAnchorId('flood') ? heading : null) } as unknown as Pick<Document, 'getElementById'>
+    expect(jumpToSection(doc, sectionAnchorId('flood'), true)).toBe(true)
+    expect(jumpToSection(doc, sectionAnchorId('flood'), false)).toBe(true)
+    expect(calls).toEqual(['scroll start smooth', 'focus true', 'scroll start auto', 'focus true'])
+    expect(jumpToSection(doc, 'gl-group-none', true)).toBe(false)
+    expect(calls).toHaveLength(4)
   })
 })
 

@@ -13,7 +13,9 @@
 //     was inside the card or nowhere (ui/page/focus.ts restoreFocus).
 //   - Under the lines, "Words explained: {word} ›" opens the glossary at the row's own word when its name has one (a
 //     toggle row's name is a dotted tip only, its click stays the row's: ui/glossary/Term.tsx inControl). A dotted
-//     word or that link opens the glossary page, and the card closes under it.
+//     word or that link opens the glossary page, and the card closes under it. Just before, focus moves to the "i"
+//     (cardFocus.ts focusOpenerFirst, review R1): the page remembers the focused control and gives focus back to it
+//     when it closes, and the "i" stays in the document while the link closes with the card.
 //   - Motion: the sheet slides up only when the reader has not asked for reduced motion (styles/layerinfo.css).
 import { X } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
@@ -27,6 +29,7 @@ import { Popover } from '../controls'
 import { useDismiss } from '../hooks'
 import { restoreFocus, trapTab } from '../page/focus'
 import { NARROW_QUERY, useMediaQuery } from '../shell/hooks'
+import { focusOpenerFirst, opensInPlace } from './cardFocus'
 import { cardLines, cardTermOf } from './cardLines'
 import { CLOSE_CARD } from './howToRead'
 import { layerInfoTabs, type LayerInfoKey, type LayerInfoTab, type LayerInfoTabId } from './layerInfoKeys'
@@ -62,7 +65,7 @@ function HowToReadPanel({ layer, label, shown }: { layer: LayerInfoKey; label: s
   const word = cardTermOf(label, view)
   const term = word ? glossaryTerm(word) : null
   const onWord = (e: MouseEvent<HTMLAnchorElement>) => {
-    if (!word || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    if (!word || !opensInPlace(e)) return
     e.preventDefault()
     openPage('glossary', { term: word })
   }
@@ -111,10 +114,11 @@ export function LayerInfoCardBody({
   layer,
   label,
   shown,
+  anchor,
   onClose,
   titleId,
   titleRef,
-}: Omit<LayerInfoCardProps, 'anchor'> & { titleId: string; titleRef: RefObject<HTMLHeadingElement | null> }) {
+}: Omit<LayerInfoCardProps, 'anchor'> & { anchor?: RefObject<HTMLElement | null>; titleId: string; titleRef: RefObject<HTMLHeadingElement | null> }) {
   const tabs = layerInfoTabs(layer)
   const [tab, setTab] = useState<LayerInfoTabId>(tabs[0]?.id ?? 'how')
   const base = useId()
@@ -128,8 +132,12 @@ export function LayerInfoCardBody({
     document.getElementById(tabId(next))?.focus()
   }
   const many = tabs.length > 1
+  // a dotted word or "Words explained" opens the glossary: the "i" takes focus first (capture: before Term's own click)
+  const onClickCapture = (e: MouseEvent<HTMLDivElement>) => {
+    focusOpenerFirst(e.target, e, anchor?.current)
+  }
   return (
-    <div className="li-body" data-layer-card={layer}>
+    <div className="li-body" data-layer-card={layer} onClickCapture={onClickCapture}>
       <header className="li-head">
         <h2 className="li-title" id={titleId} ref={titleRef} tabIndex={-1}>
           {label}

@@ -6,8 +6,9 @@
 // 1% annual-chance floodplain · effective {date}". Without the NASA login the key says "No radar images: NASA login not
 // set up". The fire key's shape (ui/public/FireKey.tsx).
 // Brief 7 (web-glossary-cards, PLAN-7 §6.5, §5.5): each layer's item has its "i" card (ui/layerinfo/: Is / Is not / How
-// old, ending with the layer's own time when the item has it) and its glossary words dotted. "No satellite view" and
-// "Edge of the satellite image" are parts of the satellite layer and have no card of their own.
+// old, ending with the layer's own time when the item has it: the satellite pass, the NWS forecast's issue time and
+// FEMA's effective dates, ui/layerinfo/shownTimes.ts, review R3) and its glossary words dotted. "No satellite view" and "Edge of the satellite
+// image" are parts of the satellite layer and have no card of their own.
 import { useCallback, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useShallow } from 'zustand/react/shallow'
@@ -27,6 +28,7 @@ import { fmtRelative } from '../../lib/time'
 import { withTerms } from '../glossary/withTerms'
 import { LayerInfoButton } from '../layerinfo/LayerInfoButton'
 import type { LayerInfoKey } from '../layerinfo/layerInfoKeys'
+import { floodKeyShown } from '../layerinfo/shownTimes'
 
 /** Each key item's card and its title (none for the satellite's "no view" and "edge" parts). */
 const FLOOD_KEY_INFO: Readonly<Record<FloodKeyItem['key'], { layer: LayerInfoKey; label: string } | null>> = {
@@ -45,7 +47,7 @@ const FLOOD_KEY_INFO: Readonly<Record<FloodKeyItem['key'], { layer: LayerInfoKey
   floodplain: { layer: 'floodplain', label: FLOOD_PUBLIC.layerFloodplain },
 }
 
-function Item({ it }: { it: FloodKeyItem }) {
+function Item({ it, shown }: { it: FloodKeyItem; shown: string | null }) {
   const info = FLOOD_KEY_INFO[it.key]
   return (
     <span className={`pfv-key-item ffk-item is-${it.key}`} data-tip={it.tip ?? undefined}>
@@ -60,7 +62,7 @@ function Item({ it }: { it: FloodKeyItem }) {
           </span>
         )}
       </span>
-      {info && <LayerInfoButton layer={info.layer} label={info.label} shown={it.time} />}
+      {info && <LayerInfoButton layer={info.layer} label={info.label} shown={shown} />}
     </span>
   )
 }
@@ -94,7 +96,7 @@ export function FloodKey({ details = true }: { details?: boolean }) {
   return (
     <div className="pfv-key ffk" role="group" aria-label="Map key">
       {items.length ? (
-        items.map((it) => <Item key={it.key} it={it} />)
+        items.map((it) => <Item key={it.key} it={it} shown={floodKeyShown(it, { fim: off.fim.data, nfhl: off.nfhl.data, tf, nowMs })} />)
       ) : (
         <span className="pfv-key-item">
           <span className="pfv-key-text">{loading ? FLOOD_PUBLIC.keyLoading : FLOOD_PUBLIC.keyNoLayer}</span>

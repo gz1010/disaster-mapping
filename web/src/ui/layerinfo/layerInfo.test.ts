@@ -7,15 +7,17 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it } from 'vitest'
 import { useStore } from '../../state/store'
 import { DEFAULT_PANELS, useWorkspace } from '../../state/workspace'
-import { GLOSSARY_TERMS, MODEL_ONLY_VIEWS } from '../glossary/glossaryTerms'
+import * as GLOSSARY_COPY from '../glossary/glossaryCopy'
+import { GLOSSARY_GROUPS, GLOSSARY_TERMS, MODEL_ONLY_VIEWS } from '../glossary/glossaryTerms'
 import { FloodLayersTab } from '../forensic-flood/FloodLayersTab'
 import { LayersTab } from '../LayersTab'
 import { FloodLayersPanel } from '../shell/FloodLayersPanel'
 import { LayersPanel } from '../shell/LayersPanel'
 import { restoreSsrState, ssrState } from '../ssr.testutil'
 import { cardLines, cardTermOf } from './cardLines'
-import { HOW_TO_READ, HOW_TO_READ_TAB, howOldLine, howToReadLabel, LINE_LABELS } from './howToRead'
+import { CLOSE_CARD, HOW_TO_READ, HOW_TO_READ_TAB, howOldLine, howToReadLabel, LINE_LABELS } from './howToRead'
 import { LayerInfoButton } from './LayerInfoButton'
+import { CARD_GLOSSARY_LINKS, focusOpenerFirst, opensInPlace, type ClickLike } from './cardFocus'
 import { LayerInfoCardBody } from './LayerInfoCard'
 import {
   EXTRAS_LAYER_INFO,
@@ -80,6 +82,29 @@ describe('wording guard', () => {
       const text = [t.name, t.definition, t.tip ?? ''].join(' ')
       expect(wordingProblems(text), t.id).toEqual([])
     }
+  })
+
+  it('the glossary page and menu words (glossaryCopy.ts), its section headings and the card buttons are free of them too (review R7)', () => {
+    const c = GLOSSARY_COPY
+    // every string the file exports, and what each of its functions says for a sample
+    const said: Record<string, string> = {
+      noMatch: c.noMatch('perimeter'),
+      wordCount: [c.wordCount(1, 59, true), c.wordCount(59, 59, false), c.wordCount(1, 1, false)].join(' '),
+      officialLink: c.officialLink('National Weather Service'),
+      quoteCaption: c.quoteCaption('NWS', '2026-12-10'),
+      fmtIsoDay: c.fmtIsoDay('2026-12-10'),
+    }
+    const texts: string[] = []
+    for (const [name, v] of Object.entries(c)) {
+      if (typeof v === 'string') texts.push(v)
+      else if (typeof v === 'function') {
+        expect(said[name], `glossaryCopy.${name} has a sample here`).toBeTypeOf('string')
+        texts.push(said[name])
+      }
+    }
+    expect(texts.length).toBeGreaterThanOrEqual(15)
+    texts.push(...GLOSSARY_GROUPS.map((g) => g.title), CLOSE_CARD, howToReadLabel('Observed fire'))
+    for (const t of texts) expect(wordingProblems(t), t).toEqual([])
   })
 
   it('cards about AI or model output stay neutral: model output is "experimental", never advice', () => {
@@ -173,6 +198,8 @@ describe('the "i" and the card', () => {
     expect(h).toContain('aria-haspopup="dialog"')
     expect(h).toContain('aria-expanded="false"')
     expect(h).toContain('data-layer-info="perimeters"')
+    // an empty title: a legend row's own native tooltip (<li title>) stays off the "i" (review R5)
+    expect(h).toContain('title=""')
     expect(h).toContain('data-tip="How to read: Mapped perimeters"')
   })
 
@@ -187,6 +214,38 @@ describe('the "i" and the card', () => {
     expect(words(h)).toContain('How oldHours to days old; each outline carries its time. Shown: Dec 9, 4:10 PM PST.')
     expect(h).toContain('data-term="perimeter"')
     expect(h).toContain('href="?page=glossary&amp;term=perimeter">Words explained: Perimeter ›</a>')
+  })
+
+  it('focus goes to the "i" before a link in the card opens the glossary, so it comes back there (review R1)', () => {
+    const plain: ClickLike = { button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, defaultPrevented: false }
+    // a fake element: `closest` answers for the card's glossary links only
+    const node = (link: boolean) => ({ closest: (sel: string) => (link && sel === CARD_GLOSSARY_LINKS ? {} : null) }) as unknown as EventTarget
+    const anchor = () => {
+      const calls: unknown[] = []
+      return { calls, focus: (o?: unknown) => void calls.push(o) }
+    }
+    // a dotted word or "Words explained": the "i" takes focus, without scrolling
+    const a = anchor()
+    expect(focusOpenerFirst(node(true), plain, a)).toBe(true)
+    expect(a.calls).toEqual([{ preventScroll: true }])
+    // a click on the card's text, a tab or the close button: focus stays
+    const b = anchor()
+    expect(focusOpenerFirst(node(false), plain, b)).toBe(false)
+    expect(focusOpenerFirst(null, plain, b)).toBe(false)
+    expect(b.calls).toEqual([])
+    // a new tab or window (middle click, Ctrl / Cmd / Shift / Alt): the glossary does not open here, focus stays
+    for (const k of [{ button: 1 }, { metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { defaultPrevented: true }]) {
+      expect(opensInPlace({ ...plain, ...k }), JSON.stringify(k)).toBe(false)
+      expect(focusOpenerFirst(node(true), { ...plain, ...k }, b)).toBe(false)
+    }
+    expect(b.calls).toEqual([])
+    expect(focusOpenerFirst(node(true), plain, null)).toBe(false)
+    // the selector names what the card renders: its dotted words and the "Words explained" link
+    ssrState(useWorkspace, { preset: 'command' })
+    const h = html(createElement(LayerInfoCardBody, { layer: 'perimeters', label: 'Mapped perimeters', onClose: () => undefined, titleId: 't', titleRef: { current: null } }))
+    expect(CARD_GLOSSARY_LINKS).toBe('a.gl-term, .li-more a')
+    expect(h).toMatch(/<a class="gl-term" href="\?page=glossary&amp;term=/)
+    expect(h).toMatch(/<p class="li-more"><a href="\?page=glossary&amp;term=perimeter">/)
   })
 
   it('in Public a card shows no model-only word as a glossary word', () => {
@@ -271,5 +330,21 @@ describe('reduced motion and phones (styles/layerinfo.css)', () => {
     expect(css).toMatch(/\.li-sheet \.li-close \{ width: 44px; height: 44px;/)
     expect(css).toMatch(/@media \(pointer: coarse\) \{ \.li-btn \{ width: 32px; height: 32px;/)
     expect(css).not.toMatch(/green|--ok\b|#8fd3a8/i)
+  })
+
+  it('touch screens: the Forensic row "i" is 32 px too, after (so over) its 20 px desktop rule (review R2)', () => {
+    const desk = css.indexOf('.lrow-name > .li-btn { width: 20px; height: 20px;')
+    const touch = css.search(/@media \(pointer: coarse\) \{ \.lrow-name > \.li-btn \{ width: 32px; height: 32px; margin: -6px -4px; \} \}/)
+    expect(desk).toBeGreaterThan(0)
+    // same specificity: the later rule wins, so the touch rule must come after the desktop one
+    expect(touch).toBeGreaterThan(desk)
+    // every other rule that sizes the "i" under a more specific selector has its touch size too
+    const sized = [...css.matchAll(/([^{}]*\.li-btn) \{[^}]*\bwidth: (\d+)px/g)].map((m) => ({ sel: m[1].trim(), px: Number(m[2]), at: m.index ?? 0 }))
+    for (const r of sized.filter((x) => x.sel !== '.li-btn' && x.px < 32)) {
+      const esc = r.sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const later = new RegExp(`@media \\(pointer: coarse\\) \\{ ${esc} \\{ width: (\\d+)px`).exec(css.slice(r.at))
+      expect(later, r.sel).not.toBeNull()
+      expect(Number(later?.[1]), r.sel).toBeGreaterThanOrEqual(32)
+    }
   })
 })

@@ -3,7 +3,8 @@
 // visible layers whose colours carry meaning (forecast probability, fuels, detections).
 // Brief 7 (web-glossary-cards, PLAN-7 §6.5): each row's "i" card (ui/layerinfo/) at the end of its name column, and the
 // name's glossary word dotted while the layer is available (a tip only: the click stays the row's toggle; an
-// unavailable row keeps its reason as the whole name's tip).
+// unavailable row keeps its reason as the whole name's tip). The forecast's card ends with the run's issue time
+// ("Shown: {time}", review R3), as Command's Layers drawer has it.
 import { Eye, EyeOff, Plane, RotateCcw } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
@@ -11,10 +12,12 @@ import type { IncidentManifest } from '../api/types'
 import { fmtNumber } from '../lib/format'
 import { FUEL_GROUP_COLORS, FUEL_GROUP_NAMES, type FuelGroup } from '../lib/fuels'
 import { DEFAULT_LAYERS, useStore, type LayerKey, type VisualStyle } from '../state/store'
+import { useTimeFormat } from '../state/timeZone'
 import { Checkbox, Slider } from './controls'
 import { TermText } from './glossary/TermText'
 import { LayerInfoButton } from './layerinfo/LayerInfoButton'
 import { FORENSIC_LAYER_INFO } from './layerinfo/layerInfoKeys'
+import { forensicShown } from './layerinfo/shownTimes'
 
 interface LayerDef {
   key: LayerKey
@@ -203,7 +206,16 @@ export function LayersTab() {
   )
 }
 
+/** A layer's own time for its card's "How old" line (PLAN-7 §6.5; review R3): the selected forecast run's issue time,
+ *  in the view's zone and clock (layerinfo/shownTimes.ts); null for the other rows. */
+function useShownTime(k: LayerKey): string | null {
+  const tf = useTimeFormat()
+  const issued = useStore((s) => (k === 'forecast' ? (s.forecast?.issued_ms ?? null) : null))
+  return forensicShown(k, issued, tf)
+}
+
 function LayerRow({ def, ctx, visible, opacity }: { def: LayerDef; ctx: Ctx; visible: boolean; opacity: number }) {
+  const shown = useShownTime(def.key)
   const reason = unavailableReason(def.key, ctx)
   const note = reason ? null : styleNote(def.key, ctx.style)
   const disabled = reason != null
@@ -222,7 +234,7 @@ function LayerRow({ def, ctx, visible, opacity }: { def: LayerDef; ctx: Ctx; vis
             <span className="ellipsis">{disabled ? def.label : <TermText text={def.label} inControl />}</span>
             {m && <span className="lrow-meta mono">{m}</span>}
           </button>
-          <LayerInfoButton layer={FORENSIC_LAYER_INFO[def.key]} label={def.label} />
+          <LayerInfoButton layer={FORENSIC_LAYER_INFO[def.key]} label={def.label} shown={shown} />
         </span>
         <Slider
           className="lrow-slider"

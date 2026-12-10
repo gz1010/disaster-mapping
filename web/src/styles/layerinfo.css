@@ -89,6 +89,16 @@
   margin: 0;
 }
 
+/* touch screens: the Forensic "i" grows to 32 px too (review R2: the rule above is more specific than the touch rule
+   at the top); the negative margin keeps the row's 30 px height and the columns' widths */
+@media (pointer: coarse) {
+  .lrow-name > .li-btn {
+    width: 32px;
+    height: 32px;
+    margin: -6px -4px;
+  }
+}
+
 .lrow.is-unavailable .lrow-name > .li-btn {
   opacity: 0.7;
 }
