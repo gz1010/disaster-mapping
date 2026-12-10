@@ -12,8 +12,9 @@ removal, the Scorecard and model cards, the ledger routes and the web client. Po
   - Tests never write to `data/ledger/`: conftest points the ledger at a temporary folder for every test.
   - Size on fixture-live `fx-001` (512² grid, 31 members, 72 h): 0.61 MB without member weather, about 0.73 MB with
     it; 0.09 s to record. The 1,024 MB cap fills in about 92 days with 3 live fires and 31 days with 6, then the
-    oldest maps are dropped and the small records stay. No real live bundle in this container, so no real-sized
-    measurement.
+    oldest maps are dropped and the small records stay. These are best cases, at 8 runs per fire per day; a
+    fast-growing fire can make more (a run also starts when the mapped area grows by more than 2 %): at 16 a day,
+    about 32 and 15 days (review R4). No real live bundle in this container, so no real-sized measurement.
 - 2026-12-10 · **M2 the live loop and the other hooks** (98a0f77).
   - A newer shadow (AIFS) run no longer stops a due regular run; pruning keeps 4 regular and 2 shadow runs and saves
     each run in the ledger before it leaves.
@@ -36,6 +37,11 @@ removal, the Scorecard and model cards, the ledger routes and the web client. Po
     404, and a 6-hour back-test recorded as `historical`. The server was stopped by its PID.
 - 2026-12-10 · **Gates** (see the report): backend pytest, web typecheck, lint (55 warnings, all in `src/scene`),
   tests and build.
+- 2026-12-10 · **Review fixes** (backend-ledger-fix; `docs/redesign/reviews-7/backend-ledger.md`, section Fixes).
+  Synthetic demo records are never counted on the Scorecard and `ledger backfill` skips the demo bundles unless
+  `--include-fixtures` (R1); NWM analyses are not counted as forecasts (R2); RRFS-anchored fire runs get their own row
+  in testing (R3); the size numbers are best cases (R4); the no-ensemble row's label (R5), `historical_runs` documented
+  as fire runs (R6), a fifth example answer `scorecard-states.json` (R7), and a row's issuer from its newest record (R8).
 
 ## Notes
 

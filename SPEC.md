@@ -617,8 +617,15 @@ As built (brief 7, backend-ledger; `docs/redesign/contract7/backend-ledger.md`):
   first. A thinned record keeps `record.json` and its small JSON payload, with `status "thinned"`; nothing is deleted.
 - *Removal by provider* (`ledger remove --provider <id>`): records marked `removed`, payloads deleted, one line in
   `removed.jsonl`; the routes hide them and the id is never recorded again.
+- *The Scorecard* (`GET /api/scorecard`) counts `live` records only, and **never synthetic test data** (provider
+  `fixture`, or a demo bundle `fixture-*`): a demo flood's made-up gauge forecasts are not the National Weather
+  Service's. Fire rows: one per selectable ensemble, each followed by a row of its runs whose status is lower (an
+  RRFS anchor, in testing); a no-ensemble row when such runs exist. The National Water Model row counts forecasts,
+  not the `analysis_assimilation` series. `historical_runs` counts fire back-tests made in the app. Rows are keyed by
+  `label` (unique within a block; `model_id` is not unique).
 - *CLI:* `fire3d.cli ledger status [--reindex]` (records by hazard and mode, bytes, the cap, a warning line at 80 %),
-  `ledger backfill` (what is on disk and not recorded yet), `ledger thin [--max-mb N]`, `ledger remove --provider <id>`.
+  `ledger backfill [--include-fixtures]` (what is on disk and not recorded yet; the demo bundles only with the flag),
+  `ledger thin [--max-mb N]`, `ledger remove --provider <id>`.
 - *Example answers* for the web tests are in `web/src/api/__fixtures__/ledger/` (`uv run python -m
   fire3d.ledger.examples`); `backend/tests/test_ledger_fixtures.py` fails when they are out of date.
 

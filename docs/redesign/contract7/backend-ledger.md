@@ -58,11 +58,18 @@ The fixture's fire grid is 512 × 512 cells, 31 members, 72 h, with 146,484 cell
 | record total without member weather | 610,267 |
 | members.f16.npz (31 members; 51 members: 202,491) | 123,574 |
 
-So one live run is about 0.73 MB (0.70 MiB) with its member weather; recording it took 0.09 s. At the live loop's
-rate of at most one run per 3 hours per fire (8 a day), with thinning to 4 a day after 30 days, the 1,024 MB cap fills
-in about **92 days with 3 live fires** and about **31 days with 6**. After that the oldest maps are dropped and the
-small records (about 10 KB a run) stay. No real live bundle exists in this container, so a real fire's size could not
-be measured; real grids are the same size (512²) but compress differently, so the real numbers may differ.
+So one live run is about 0.73 MB (0.70 MiB) with its member weather; recording it took 0.09 s.
+
+How fast the 1,024 MB cap fills depends on how many runs each fire makes. These are **best cases**, at the live loop's
+timer of one run per 3 hours per fire (8 a day), with thinning to 4 a day after 30 days: about **92 days with 3 live
+fires** and about **31 days with 6**. A fast-growing fire can make more runs: the loop also starts a run whenever a
+refresh with new satellite detections grows the mapped area by more than 2 % (`api/live.py` `needs_forecast`,
+`FORECAST_AREA_CHANGE`), and refreshes run every 15 minutes. At **16 runs per fire per day**, the cap fills in about
+**32 days with 3 fires** and about **15 days with 6** (review R4, backend-ledger-fix). Either way the folder stays
+bounded: once the cap is reached, the oldest maps are dropped and the small records (about 10 KB a run) stay, so only
+the oldest runs' maps are lost, never the records themselves. No real live bundle exists in this container, so a real
+fire's size could not be measured; real grids are the same size (512²) but compress differently, so the real numbers
+may differ.
 
 ## M2 · the live loop and the other hooks (98a0f77)
 
@@ -103,7 +110,8 @@ be measured; real grids are the same size (512²) but compress differently, so t
 - CLI (`fire3d/cli.py`): `ledger status [--reindex]` (records and MB by hazard/mode, counts by status, issue-time
   range, size of the cap, and at 80 %: "WARNING: the forecast record is {p} % full. The oldest saved maps will be
   thinned first; the small records are kept. Raise FIRE3D_LEDGER_MAX_MB to keep more."), `ledger backfill` (ready
-  runs of every incident bundle, gauge forecasts and NWM series of every ready flood bundle; nothing twice),
+  runs of every incident bundle, gauge forecasts and NWM series of every ready flood bundle; nothing twice; the demo
+  bundles `fixture-*` and synthetic floods only with `--include-fixtures`: review R1),
   `ledger thin [--max-mb N]`, `ledger remove --provider <id>`.
 
 ## M4 · Scorecard, model cards, routes, web client (2ed1764)
@@ -113,18 +121,36 @@ be measured; real grids are the same size (512²) but compress differently, so t
     recomputed): `model` = the engine ("pyretechnics 2026.8.10"), `metric`, `leads_h`, `weather`, `min_fires`,
     `min_leads`, `generated_ms`, and per region `n_fires`, `n_leads`, `growth_sorensen`, `growth_ratio_median`,
     `in_sample`.
+  - **Synthetic test data is never counted** (review R1): records with provider `fixture` (fixture weather, the
+    synthetic flood) or made on a demo bundle (`where_id` starting `fixture-`, whatever weather it used;
+    `hooks.is_synthetic`) are left out of `live`, `official` and `historical_runs`. They stay in the ledger and in
+    `ledger` (the folder's size and record count), and `ledger remove --provider fixture` still removes them.
   - `live` (records of `mode "live"` and `kind "model"` only): one row per selectable ensemble
-    (`registry.ensemble_ids()`, always listed; label "Fire spread model with {registry label} weather", issuer
-    "Disaster Mapping (pyretechnics …)", `model_status` the ensemble's status); a row "Fire spread model with a single
-    weather forecast (no ensemble)" (`model_id` null) only when such runs exist; one row per weather model at the fire
-    **that has records** (label and issuer from the registry); and one "NOAA National Water Model (river flow)" row,
-    always listed. A fire run counts in the row of the ensemble among its models.
+    (`registry.ensemble_ids()`, always listed; label "Fire spread model with {registry label} weather", issuer from
+    the row's newest record, "Disaster Mapping (pyretechnics …)" from the back-test file for a row without records
+    (review R8), `model_status` the ensemble's status). A fire run counts in the row of the ensemble among its models,
+    **except a run whose own status is below the ensemble's** (an RRFS anchor, in testing): those runs get their own
+    row right after it, with the same `model_id`, the lower status and the label "{ensemble row's label}, NOAA RRFS
+    (3 km) for the first hours" (the models that have that status now, by registry label; "{label} (runs made while
+    a model was in testing)" when none has it any more after a promotion) (review R3). Then the row "Fire spread
+    model with one weather forecast (small random changes, or a single run)" (`model_id` null; `perturbed` and
+    `none` runs; review R5), only when such runs exist, its status the lowest among its runs, with RRFS-anchored runs
+    split off the same way; one row per weather model at the fire **that has records** (label and issuer from the
+    registry); and one "NOAA National Water Model (river flow)" row, always listed, counting **forecasts only**: the
+    `analysis_assimilation` series (NOAA's estimate of past flow) and any series starting before its reference time
+    are kept in the ledger but not counted (review R2).
+  - **Rows are keyed by `label`**, which is unique within a block; `model_id` is not unique (the RRFS-anchored row
+    shares its ensemble's id; the no-ensemble row and the NWM row are both null). The labels are backend copy, not
+    web-scorecard's.
   - `official`: one row "NWS river forecasts", issuer "National Weather Service (River Forecast Centers)", events =
     gauges. Never mixed with `live`.
   - `events` = distinct fires or floods (gauges for the official row). `scored` = 0 in this pass. `state`:
     `not_yet_tested` with no records; `truth_not_in` while no record's `end_ms` has passed; else `too_few`
     (`scored` would need 16 forecasts on 2 events).
-  - `historical_runs` = fire runs of `mode "historical"` (back-tests made in the app).
+  - `historical_runs` = **fire runs** of `mode "historical"` (back-tests made in the app), which matches the web
+    sentence "Also saved: {n} back-tests made in the app on past moments". Gauge forecasts and NWM series recorded
+    from a past-flood bundle are also `historical`: they are kept in the ledger but shown nowhere on the Scorecard
+    (review R6; the comments in `contracts.py` and `modelTypes.ts` now say "fire runs").
   - `models` = `cards.model_cards`; `ledger` = `store.totals()`; `enabled` = `FIRE3D_LEDGER`.
   - The index gained an `end_ms` column for the state (an index made before it is migrated in place).
 - `ledger/cards.py`: the fire card (`id "fire_spread"`) with PLAN-7 §6.4's text, `licence` "Eclipse Public License
@@ -147,12 +173,25 @@ be measured; real grids are the same size (512²) but compress differently, so t
   `ledgerQuery(q)` (filters in a fixed order, limit kept in 1-200), `ledgerRecordPath(id)` (keeps the slashes, encodes
   each part), `fireRecordId(incidentId, runId)` and `LEDGER_LIMIT_MAX`.
 - Example answers in `web/src/api/__fixtures__/ledger/` (`uv run python -m fire3d.ledger.examples`; made in a
-  temporary ledger, never `data/ledger/`): `scorecard-empty.json` (at 2026-12-10 00:00 UTC), `scorecard-backfilled.json`
-  (fixture-live `fx-001` and fixture-flood made at the tests' fixed time, an hour after `fx-001` was issued: the GFS row
-  reads "Truth not in yet", the flood rows "Too few to say", the other ensembles "Not yet tested"), `ledger-list.json`
-  (9 records: 1 fire run, 2 gauge forecasts, 6 NWM series) and `ledger-record-fire.json`.
+  temporary ledger, never `data/ledger/`):
+  - `scorecard-empty.json` (at 2026-12-10 00:00 UTC);
+  - `scorecard-backfilled.json` (fixture-live `fx-001` and fixture-flood made at the tests' fixed time, an hour after
+    `fx-001` was issued). These are synthetic, so since the fix they are saved (`ledger.records` 9) but every row reads
+    "Not yet tested" (review R1);
+  - `scorecard-states.json` (added by the fix, review R7): the Scorecard of a small ledger of example records written
+    directly (made-up `2026-example-fire-a/b/c`, `2025-example-fire-d` and `2026-example-flood`; never real
+    forecasts, never served by the app), at 2026-12-10 00:00 UTC. It has every state the page draws: GFS "Too few to
+    say" (3 forecasts on 2 fires) followed by its RRFS-anchored row in testing ("Truth not in yet"), ECMWF "Not yet
+    tested", AIFS in testing, the no-ensemble row, three weather-at-the-fire rows (HRRR, GFS 31, AIFS in testing), the
+    NWM row (1 forecast; its analysis kept but not counted), the NWS row (3 forecasts at 2 gauges), `historical_runs`
+    2 and a ledger 85 % full (`warn: true`);
+  - `ledger-list.json` (the backfilled ledger: 9 records, 1 fire run, 2 gauge forecasts, 6 NWM series, all provider
+    `fixture`) and `ledger-record-fire.json`.
+
+  Not covered by an example (web tests set them on a copy): `enabled: false`, and a record with `status "thinned"`.
   `tests/test_ledger_fixtures.py` checks the contract, that the empty one equals what the module makes now, and that
-  the others match apart from the fixture's own times, sizes and checksums.
+  the others match apart from the fixture's own times, sizes and checksums (and the states ledger's cap, which is set
+  from its size).
 
 ## Checked live (API on port 8751, scratch data folder with copies of fixture-live and fixture-flood)
 
@@ -166,6 +205,23 @@ record 200 and an unknown id 404. A 6-hour back-test posted to `POST /api/incide
 
 - Thinning keeps one run per 6 hours per fire **and weather set** (PLAN-7 §3.5 says "per fire"), so a shadow model's
   runs are thinned among themselves and never against the default runs they will be compared with.
-- Fixture records (provider `fixture`) count on the Scorecard after a backfill on a computer with the fixture bundles,
-  as the brief asked ("so the Scorecard has rows"). `ledger remove --provider fixture` takes them out.
+- ~~Fixture records (provider `fixture`) count on the Scorecard after a backfill on a computer with the fixture
+  bundles.~~ Changed by the fix (review R1, major): synthetic records are never counted on the Scorecard, because a
+  demo flood's made-up gauge forecasts must not appear as the National Weather Service's, and a demo fire's runs are
+  not forecasts of a real fire. PLAN-7 §7.6's CLI check ("so the Scorecard has rows for the screenshots") is met by
+  `scorecard-states.json` for the web tests; on a real API the rows read "Not yet tested" until real forecasts are
+  recorded.
 - Weather rows on the Scorecard are listed only for models with records; fire rows for every selectable ensemble.
+
+## Review fixes (backend-ledger-fix, after `docs/redesign/reviews-7/backend-ledger.md`)
+
+- R1 (major): synthetic records left out of `live`, `official` and `historical_runs`; `ledger backfill` skips the demo
+  bundles unless `--include-fixtures` (it prints how many it skipped). The hooks still record a run made on a demo
+  bundle (the tests rely on it); the Scorecard ignores it.
+- R2: the NWM row counts forecasts only (no `analysis_assimilation`).
+- R3: fire runs whose status is below their ensemble's get their own tagged row (split, not the lowest status of the
+  whole row, so the default row stays the default model's and future scores are never mixed).
+- R4: the size numbers above are best cases; a 16-runs-a-day figure is added. No code change: the cap and thinning
+  bound the folder.
+- R5: the no-ensemble row's label. R6: `historical_runs` is fire runs only (documented). R7: `scorecard-states.json`.
+  R8: a row's issuer comes from its newest record.
