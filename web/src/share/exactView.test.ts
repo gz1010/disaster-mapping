@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { floodNavigationUrl, navigationUrl } from '../state/history'
 import { DEFAULT_FLOOD_LAYERS } from '../state/flood'
 import { DEFAULT_MAP_LAYERS, parseWorkspaceParams, writeWorkspaceParams, type SelectionSource } from '../state/workspace'
-import { buildExactView, buildExactViewUrl, isPublicView, knownLayers, layersParam, ONE_SHOT_PARAMS, parseExactView, parseLayers, toMinute, viewParam, withoutOneShot, type ShareState } from './exactView'
+import { buildExactView, buildExactViewUrl, isPublicView, knownLayers, layersParam, ONE_SHOT_PARAMS, parseExactView, parseLayers, PRIVATE_NEAR_PX, SCENE_LAYER_PREFIX, toMinute, viewNear, viewParam, withoutOneShot, type ShareState } from './exactView'
 
 const T = Date.UTC(2026, 11, 3, 18, 41, 29) // not on a minute
 const SHARED = Date.UTC(2026, 11, 4, 9, 0, 12)
@@ -27,6 +27,9 @@ function state(over: Partial<ShareState> = {}): ShareState {
     selection: { lat: 36.19495, lon: -121.41935, source: 'click' },
     mapLayers: { ...DEFAULT_MAP_LAYERS },
     floodLayers: { ...DEFAULT_FLOOD_LAYERS },
+    sceneLayers: null,
+    deviceShown: false,
+    privatePoints: [],
     runId: 'fx-001',
     floodCursorMs: null,
     sharedMs: SHARED,
@@ -157,7 +160,63 @@ describe('privacy (D11): the selected point', () => {
   })
 
   it('no selection: nothing left out', () => {
-    expect(buildExactView(state({ selection: null })).pointLeftOut).toBe(false)
+    const r = buildExactView(state({ selection: null }))
+    expect(r.pointLeftOut).toBe(false)
+    expect(r.viewLeftOut).toBe(false)
+    expect(params(r.url).get('view')).not.toBeNull()
+  })
+
+  // review R1: the app flies the camera to the device location and to a searched address, so the camera centre is that
+  // point to the metre; the realistic case is a camera centred on it
+  const P = { lat: 37.77777, lon: -122.33333 }
+  const onP = (zoom: number) => ({ centerLon: P.lon, centerLat: P.lat, zoom, bearing: 0, pitch: 0 })
+  const leaks = (url: string) => url.includes('37.77') || url.includes('122.33')
+
+  it.each(never)('a %s point with the camera centred on it: no view= and neither coordinate anywhere in the link', (source) => {
+    for (const zoom of [8, 11, 14, 15, 17]) {
+      const r = buildExactView(state({ selection: { ...P, source }, view: onP(zoom) }))
+      expect(params(r.url).get('view')).toBeNull()
+      expect(params(r.url).get('sel')).toBeNull()
+      expect(leaks(r.url)).toBe(false)
+      expect(r.pointLeftOut).toBe(true)
+      expect(r.viewLeftOut).toBe(true)
+    }
+  })
+
+  it('the device location shown (no point selected, as after "Use my location" in the overview): no view=', () => {
+    const r = buildExactView(state({ event: null, mode: null, timeMs: null, selection: null, deviceShown: true, privatePoints: [P], view: onP(14) }))
+    expect(params(r.url).get('view')).toBeNull()
+    expect(leaks(r.url)).toBe(false)
+    expect(r.pointLeftOut).toBe(false)
+    expect(r.viewLeftOut).toBe(true)
+  })
+
+  it('the device location shown beside a clicked point: the click is kept, the camera is not', () => {
+    const r = buildExactView(state({ selection: { lat: 36.1, lon: -121.4, source: 'click' }, deviceShown: true, privatePoints: [P], view: onP(15) }))
+    expect(params(r.url).get('sel')).toBe('36.1,-121.4')
+    expect(params(r.url).get('view')).toBeNull()
+    expect(leaks(r.url)).toBe(false)
+    expect(r).toMatchObject({ pointLeftOut: false, viewLeftOut: true })
+  })
+
+  it('a searched address no longer selected (its card closed): a camera still near it is left out, a camera far away is kept', () => {
+    const near = buildExactView(state({ selection: null, privatePoints: [P], view: { ...onP(15), centerLon: P.lon + 0.002 } }))
+    expect(params(near.url).get('view')).toBeNull()
+    expect(leaks(near.url)).toBe(false)
+    expect(near.viewLeftOut).toBe(true)
+    // the fire about 190 km away at zoom 11.24: the view is kept
+    const far = buildExactView(state({ selection: null, privatePoints: [P] }))
+    expect(params(far.url).get('view')).toBe('-121.41935,36.19495,11.24,330,0')
+    expect(far.viewLeftOut).toBe(false)
+  })
+
+  it('viewNear: within PRIVATE_NEAR_PX screen pixels of the centre at the camera\'s zoom', () => {
+    // zoom 15 at 37.8°: about 1.89 m per pixel, so PRIVATE_NEAR_PX is about 2.8 km
+    const mpp = (78271.51696402048 * Math.cos((P.lat * Math.PI) / 180)) / 2 ** 15
+    const dLon = (m: number) => m / (111_320 * Math.cos((P.lat * Math.PI) / 180))
+    expect(viewNear({ ...onP(15), centerLon: P.lon + dLon(mpp * PRIVATE_NEAR_PX * 0.95) }, P)).toBe(true)
+    expect(viewNear({ ...onP(15), centerLon: P.lon + dLon(mpp * PRIVATE_NEAR_PX * 1.05) }, P)).toBe(false)
+    expect(viewNear(onP(3), P)).toBe(true)
   })
 })
 
@@ -178,8 +237,42 @@ describe('Public never names a run (D17, F4)', () => {
     expect(isPublicView({ workspace: 'forensic', preset: 'public' })).toBe(false)
   })
 
+  it('a flood link copied in Public carries no time step (Public always shows now: review R5)', () => {
+    const cursor = Date.UTC(2026, 10, 20, 12)
+    const flood = { hazard: 'flood' as const, event: { hazard: 'flood' as const, id: 'fixture-flood' }, mode: null, timeMs: null, runId: null, floodCursorMs: cursor }
+    expect(params(buildExactViewUrl(state({ ...flood, preset: 'public' }))).get('fstep')).toBeNull()
+    expect(params(buildExactViewUrl(state({ ...flood, preset: 'command' }))).get('fstep')).toBe(String(cursor))
+    expect(params(buildExactViewUrl(state({ ...flood, workspace: 'forensic', preset: 'public' }))).get('fstep')).toBe(String(cursor))
+  })
+
   it('a flood never carries a run', () => {
     expect(params(buildExactViewUrl(state({ hazard: 'flood', event: { hazard: 'flood', id: 'f1' }, runId: 'fx-001' }))).get('run')).toBeNull()
+  })
+})
+
+describe('Forensic links carry Forensic\'s own 3D layers (review R4)', () => {
+  const sceneDefaults = { terrain: true, trees: true, detections: true, fuels: false }
+  const scene = { current: { ...sceneDefaults, trees: false, fuels: true }, defaults: sceneDefaults }
+
+  it('writes them after the map\'s layers with the "3d." prefix, only from Forensic', () => {
+    const forensic = buildExactViewUrl(state({ workspace: 'forensic', mapLayers: { ...DEFAULT_MAP_LAYERS, cameras: true }, sceneLayers: scene }))
+    expect(params(forensic).get('lyr')).toBe('cameras,-3d.trees,3d.fuels')
+    expect(params(buildExactViewUrl(state({ workspace: 'forensic', sceneLayers: scene }))).get('lyr')).toBe('-3d.trees,3d.fuels')
+    expect(params(buildExactViewUrl(state({ workspace: 'forensic', sceneLayers: { current: sceneDefaults, defaults: sceneDefaults } }))).get('lyr')).toBeNull()
+    // the map never writes them (they are not on screen there)
+    expect(params(buildExactViewUrl(state({ workspace: 'map', sceneLayers: scene }))).get('lyr')).toBeNull()
+  })
+
+  it('round trip: the prefixed entries go to the 3D layers only, the plain ones to the map only', () => {
+    const v = parseExactView(search(buildExactViewUrl(state({ workspace: 'forensic', mapLayers: { ...DEFAULT_MAP_LAYERS, detections: false }, sceneLayers: scene }))))!
+    expect(knownLayers(v.layers, sceneDefaults, SCENE_LAYER_PREFIX)).toEqual([
+      ['trees', false],
+      ['fuels', true],
+    ])
+    expect(knownLayers(v.layers, DEFAULT_MAP_LAYERS)).toEqual([['detections', false]])
+    // a "3d." key never switches a map layer of the same name, and an unknown 3D key is ignored
+    expect(knownLayers(parseLayers('-3d.detections,3d.bogus'), DEFAULT_MAP_LAYERS)).toEqual([])
+    expect(knownLayers(parseLayers('-3d.detections,3d.bogus,3d.toString'), sceneDefaults, SCENE_LAYER_PREFIX)).toEqual([['detections', false]])
   })
 })
 

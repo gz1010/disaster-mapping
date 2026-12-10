@@ -13,7 +13,9 @@ import { useStore } from '../state/store'
 import { DEFAULT_MAP_LAYERS, useWorkspace } from '../state/workspace'
 import { useToasts } from '../ui/toast'
 import { parseExactView, toMinute } from './exactView'
-import { applyExactView as applyOnce, copyExactView, goToNow, shareStateNow, startupView, stepFor, useSharedView, viewTimeOf } from './sharedView'
+import { DEFAULT_LAYERS } from '../state/store'
+import { FLOOD_FORENSIC_DEFAULTS, useForensicFlood } from '../ui/forensic-flood/forensicFloodState'
+import { applyExactView as applyOnce, copyExactView, forgetPrivatePoints, goToNow, shareStateNow, startupView, stepFor, useSharedView, viewTimeOf } from './sharedView'
 import { SHARE } from './shareCopy'
 
 const MIN = 60_000
@@ -77,13 +79,15 @@ function page(search: string) {
 }
 
 const flush = () => new Promise((r) => globalThis.setTimeout(r, 0))
-const initial = { store: useStore.getInitialState(), ws: useWorkspace.getInitialState(), flood: useFlood.getInitialState(), shared: useSharedView.getInitialState() }
+const initial = { store: useStore.getInitialState(), ws: useWorkspace.getInitialState(), flood: useFlood.getInitialState(), shared: useSharedView.getInitialState(), fflood: useForensicFlood.getInitialState() }
 
 beforeEach(() => {
   useStore.setState(initial.store, true)
   useWorkspace.setState(initial.ws, true)
   useFlood.setState(initial.flood, true)
   useSharedView.setState(initial.shared, true)
+  useForensicFlood.setState(initial.fflood, true)
+  forgetPrivatePoints()
   useToasts.setState({ toasts: [] })
   useMapRuntime.setState({ camera: { lon: CENTER.lon, lat: CENTER.lat, zoom: 12.5, bearing: 15, pitch: 40 } })
   useSceneStore.setState({ camera: null })
@@ -152,6 +156,70 @@ describe('the snapshot and copying', () => {
     expect(useToasts.getState().toasts.at(-1)!.text).toBe(SHARE.copiedNoPoint)
   })
 
+  // review R1: "Use my location" and an address search fly the camera to that point, so the camera centre is the point
+  const HOME = { lat: 36.15123, lon: -121.38765 }
+  const atHome = (zoom: number) => useMapRuntime.setState({ camera: { lon: HOME.lon, lat: HOME.lat, zoom, bearing: 0, pitch: 0 } })
+  const leaks = (url: string) => url.includes('36.151') || url.includes('121.387')
+
+  it('a searched address with the camera on it (Command): no view=, no coordinate, the "without the selected point" toast', async () => {
+    page('?ws=map&preset=command')
+    openFire('fx-001')
+    useWorkspace.setState({ preset: 'command' })
+    useWorkspace.getState().selectLocation({ ...HOME, source: 'address', label: '1 Main St' }, { fly: true, zoom: 15 })
+    atHome(15)
+    const url = await copyExactView()
+    expect(new URL(url).searchParams.get('view')).toBeNull()
+    expect(leaks(url)).toBe(false)
+    expect(new URL(url).searchParams.get('run')).toBe('fx-001')
+    expect(useToasts.getState().toasts.at(-1)!.text).toBe(SHARE.copiedNoPoint)
+  })
+
+  it('the device location shown in the overview (not selected): no view=, and the toast does not claim the link leaves it out of the view', async () => {
+    page('?ws=map&preset=command')
+    useWorkspace.setState({ preset: 'command' })
+    useWorkspace.getState().setDevice({ ...HOME, accuracyM: 30, tMs: NOW })
+    atHome(14)
+    const url = await copyExactView()
+    expect(new URL(url).searchParams.get('view')).toBeNull()
+    expect(leaks(url)).toBe(false)
+    const t = useToasts.getState().toasts.at(-1)!.text
+    expect(t).toBe(SHARE.copiedNoView)
+    expect(t).not.toContain('It does not include your location')
+  })
+
+  it('after the address card is closed or the location hidden, a camera still on the point is left out; far away it is kept', async () => {
+    page('?ws=map&preset=command')
+    openFire('fx-001')
+    useWorkspace.setState({ preset: 'command' })
+    useWorkspace.getState().selectLocation({ ...HOME, source: 'address', label: '1 Main St' }, { fly: true, zoom: 15 })
+    useWorkspace.getState().clearSelection()
+    atHome(15)
+    const url = await copyExactView()
+    expect(new URL(url).searchParams.get('view')).toBeNull()
+    expect(leaks(url)).toBe(false)
+    expect(useToasts.getState().toasts.at(-1)!.text).toBe(SHARE.copiedNoView)
+    // the same for a device location shown, then hidden
+    forgetPrivatePoints()
+    useWorkspace.getState().setDevice({ ...HOME, accuracyM: 30, tMs: NOW })
+    useWorkspace.getState().setDevice(null)
+    expect(leaks(await copyExactView())).toBe(false)
+    // the camera moved back to the fire, about 350 km away at zoom 12.5: the view is kept with the usual toast
+    useMapRuntime.setState({ camera: { lon: CENTER.lon, lat: CENTER.lat, zoom: 12.5, bearing: 15, pitch: 40 } })
+    const back = await copyExactView()
+    expect(new URL(back).searchParams.get('view')).not.toBeNull()
+    expect(useToasts.getState().toasts.at(-1)!.text.startsWith('Link copied: this view at ')).toBe(true)
+  })
+
+  it('Forensic: the 3D camera targeting a searched address is left out too', async () => {
+    page('?ws=forensic')
+    openFire('fx-001')
+    useWorkspace.setState({ workspace: 'forensic', perspective: '3d', selection: { lat: ZONE11.lat, lon: ZONE11.lon, source: 'address' } })
+    useSceneStore.setState({ camera: { bearingDeg: 200, polarDeg: 75, distance: 3000, metersPerPixel: 2, target: [0, 0, 0] } })
+    const url = await copyExactView()
+    expect(new URL(url).searchParams.get('view')).toBeNull()
+    expect(url).not.toContain(String(ZONE11.lat.toFixed(3)))
+  })
+
   it('a link copied in Public with an AIFS run selected has no run= and no text "aifs" (F4)', async () => {
     page('?ws=map')
     openFire('fx-aifs-001', [summary('fx-aifs-001', 'ecmwf_aifs025'), summary('fx-001')])
@@ -190,6 +258,34 @@ describe('applying a shared link once', () => {
   it('a flood link sets the flood layers', () => {
     applyExactView(link(`?flood=fixture-flood&lyr=model,-gauges&shared=${NOW}`))
     expect(useFlood.getState().layers).toEqual({ ...DEFAULT_FLOOD_LAYERS, model: true, gauges: false })
+  })
+
+  it('a Forensic link sets Forensic\'s own 3D layers ("3d." entries) and leaves the map\'s alone (review R4)', () => {
+    applyExactView(link(`?ws=forensic&incident=${FIRE}&lyr=-3d.detections,3d.fuels,3d.bogus&shared=${NOW}`))
+    const L = useStore.getState().layers
+    expect(L.detections.visible).toBe(false)
+    expect(L.fuels.visible).toBe(true)
+    expect(L.trees.visible).toBe(DEFAULT_LAYERS.trees.visible)
+    expect(useWorkspace.getState().mapLayers).toEqual(DEFAULT_MAP_LAYERS)
+    applyExactView(link(`?ws=forensic&flood=fixture-flood&lyr=3d.model,-3d.gauges&shared=${NOW}`))
+    expect(useForensicFlood.getState().layers.model.visible).toBe(true)
+    expect(useForensicFlood.getState().layers.gauges.visible).toBe(false)
+    expect(useForensicFlood.getState().layers.depth.visible).toBe(FLOOD_FORENSIC_DEFAULTS.depth.visible)
+    expect(useFlood.getState().layers).toEqual(DEFAULT_FLOOD_LAYERS)
+  })
+
+  it('a link copied in Forensic carries its 3D layers and opens with them (round trip)', async () => {
+    page('?ws=forensic')
+    openFire('fx-001')
+    useWorkspace.setState({ workspace: 'forensic', perspective: '3d' })
+    useStore.getState().setLayerVisible('trees', false)
+    useStore.getState().setLayerVisible('wind', true)
+    const url = await copyExactView()
+    expect(new URL(url).searchParams.get('lyr')).toBe('-3d.trees,3d.wind')
+    useStore.setState({ layers: structuredClone(DEFAULT_LAYERS) })
+    applyExactView(link(new URL(url).search))
+    expect(useStore.getState().layers.trees.visible).toBe(false)
+    expect(useStore.getState().layers.wind.visible).toBe(true)
   })
 
   it('selects a kept run once the bundle is ready, then puts the time back', async () => {

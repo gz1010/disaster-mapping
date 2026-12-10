@@ -13,6 +13,8 @@
 //   - A Forensic link flies the 3D camera to `view` once the event's grid is known, and again when its scene assets
 //     arrive (the camera frames the event on its first load), as ui/shell/handoff.ts does for the map's hand-off.
 // The banner closes with its Close button, "Go to now", or when another event is opened.
+// Privacy (D11, review R1): the device locations and searched addresses of this visit are kept in memory here (never
+// stored, never in the address), so a link copied later leaves out a camera that frames one of them (exactView.ts).
 import { create } from 'zustand'
 import type { FloodTimelineResponse } from '../api/types'
 import { openEvent, sameEvent } from '../hazards/openEvent'
@@ -24,14 +26,15 @@ import { useSceneStore } from '../scene/sceneStore'
 import { DEFAULT_FLOOD_LAYERS, openFloodSummary, useFlood } from '../state/flood'
 import { floodKeyframes, STEP_EPS_MS, type FloodKeyframe } from '../state/floodTimeline'
 import { timelineFor, useFloodTimeline } from '../state/floodTimelineData'
-import { defaultTimeFor, useStore } from '../state/store'
+import { DEFAULT_LAYERS, defaultTimeFor, useStore } from '../state/store'
 import { getTimeFormat } from '../state/timeZone'
 import { DEFAULT_MAP_LAYERS, useWorkspace, type GeoView } from '../state/workspace'
+import { FLOOD_FORENSIC_DEFAULTS, useForensicFlood } from '../ui/forensic-flood/forensicFloodState'
 import { fillCopy } from '../ui/shell/floodCopy'
 import { forensicDistance, metersPerPixel, openEventGrid, zoomForMetersPerPixel } from '../ui/shell/handoff'
 import { moveHandle } from '../ui/timeline/floodPlayback'
 import { toast } from '../ui/toast'
-import { buildExactView, isPublicView, knownLayers, MINUTE_MS, parseExactView, toMinute, withoutOneShot, type ExactView, type ShareState } from './exactView'
+import { buildExactView, isPublicView, knownLayers, MINUTE_MS, parseExactView, SCENE_LAYER_PREFIX, SHAREABLE_SOURCES, toMinute, withoutOneShot, type ExactView, type ShareState } from './exactView'
 import { SHARE, type SharedNote } from './shareCopy'
 
 // ------------------------------------------------------------------------------------------------ the banner's state
@@ -67,7 +70,51 @@ function parseStartup(): ExactView | null {
   }
 }
 
+// ------------------------------------------------------------------------------------------------ private points (D11)
+type Point = { lat: number; lon: number }
+/** At most this many private points are remembered (the newest; a dragged address pin adds one per move). */
+const PRIVATE_MAX = 32
+let privateSeen: readonly Point[] = []
+
+function remember(p: Point): void {
+  if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon) || privateSeen.some((q) => q.lat === p.lat && q.lon === p.lon)) return
+  privateSeen = [...privateSeen, { lat: p.lat, lon: p.lon }].slice(-PRIVATE_MAX)
+}
+
+/** A selected point a link never carries: the device location or a searched address. */
+const isPrivate = (sel: { source: string } | null): boolean => sel != null && !(SHAREABLE_SOURCES as readonly string[]).includes(sel.source)
+
+// every device location shown and every searched address selected in this visit (memory only)
+useWorkspace.subscribe((s, prev) => {
+  if (s.device && s.device !== prev.device) remember(s.device)
+  if (s.selection && s.selection !== prev.selection && isPrivate(s.selection)) remember(s.selection)
+})
+
+/** The private points of this visit, with the ones shown now. */
+export function privatePoints(): readonly Point[] {
+  const ws = useWorkspace.getState()
+  const now = [ws.device, isPrivate(ws.selection) ? ws.selection : null].filter((p): p is NonNullable<typeof p> => p != null)
+  for (const p of now) remember(p)
+  return privateSeen
+}
+
+/** Forget the private points (tests; a new page starts empty anyway). */
+export function forgetPrivatePoints(): void {
+  privateSeen = []
+}
+
 // ------------------------------------------------------------------------------------------------ the snapshot
+/** Visibility of a layer table ({ key: { visible } } -> { key: visible }). */
+const visibility = (t: Readonly<Record<string, { visible: boolean }>>): Record<string, boolean> => Object.fromEntries(Object.entries(t).map(([k, v]) => [k, v.visible]))
+
+/** Forensic's own 3D layers of a hazard and their defaults (review R4). */
+function sceneLayersOf(hazard: Hazard): NonNullable<ShareState['sceneLayers']> {
+  return byHazard(hazard, {
+    fire: () => ({ current: visibility(useStore.getState().layers), defaults: visibility(DEFAULT_LAYERS) }),
+    flood: () => ({ current: visibility(useForensicFlood.getState().layers), defaults: visibility(FLOOD_FORENSIC_DEFAULTS) }),
+  })()
+}
+
 /** The camera a link carries: the map's live camera (else its last settled view), or in Forensic the 3D camera as it
  *  would hand back to the map (ui/shell/handoff.ts). */
 export function currentView(): GeoView | null {
@@ -107,6 +154,9 @@ export function shareStateNow(nowMs = Date.now()): ShareState {
     selection: ws.selection,
     mapLayers: ws.mapLayers,
     floodLayers: fl.layers,
+    sceneLayers: ws.workspace === 'forensic' ? sceneLayersOf(event?.hazard ?? ws.hazard) : null,
+    deviceShown: ws.device != null,
+    privatePoints: privatePoints(),
     runId: fireReady && st.forecast?.incident_id === st.incidentId ? (st.forecastRunId ?? null) : null,
     floodCursorMs: fl.floodId != null ? fl.cursorMs : null,
     sharedMs: nowMs,
@@ -120,14 +170,14 @@ export function viewTimeOf(s: Pick<ShareState, 'event' | 'timeMs' | 'floodCursor
 }
 
 /** Copy the link to this view (the "More" menu, Forensic's Share pill, the flood header): the clipboard, else the
- *  browser's own copy box; a toast says what it holds, or that the point was left out (D11). */
+ *  browser's own copy box; a toast says what it holds, or what was left out (D11): the point, or the map position. */
 export async function copyExactView(): Promise<string> {
   const state = shareStateNow()
-  const { url, pointLeftOut } = buildExactView(state)
+  const { url, pointLeftOut, viewLeftOut } = buildExactView(state)
   const time = fmtAt(toMinute(viewTimeOf(state)), getTimeFormat(), { zone: true, year: 'auto' })
   try {
     await navigator.clipboard.writeText(url)
-    toast(pointLeftOut ? SHARE.copiedNoPoint : fillCopy(SHARE.copied, { time }), 'ok', 5200)
+    toast(pointLeftOut ? SHARE.copiedNoPoint : viewLeftOut ? SHARE.copiedNoView : fillCopy(SHARE.copied, { time }), 'ok', 5200)
   } catch {
     window.prompt(SHARE.prompt, url)
   }
@@ -307,9 +357,11 @@ export function applyExactView(v: ExactView): () => void {
   byHazard(v.hazard, {
     fire: () => {
       for (const [k, on] of knownLayers(v.layers, DEFAULT_MAP_LAYERS)) useWorkspace.getState().setMapLayer(k, on)
+      for (const [k, on] of knownLayers(v.layers, DEFAULT_LAYERS, SCENE_LAYER_PREFIX)) useStore.getState().setLayerVisible(k, on)
     },
     flood: () => {
       for (const [k, on] of knownLayers(v.layers, DEFAULT_FLOOD_LAYERS)) useFlood.getState().setFloodLayer(k, on)
+      for (const [k, on] of knownLayers(v.layers, FLOOD_FORENSIC_DEFAULTS, SCENE_LAYER_PREFIX)) useForensicFlood.getState().setLayerVisible(k, on)
     },
   })()
   const ev = v.event

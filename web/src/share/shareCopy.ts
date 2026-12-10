@@ -10,6 +10,9 @@ export const SHARE = {
   copied: 'Link copied: this view at {time}. It does not include your location or a searched address.',
   /** Toast when the selected point was the device location or a searched address and was left out. */
   copiedNoPoint: 'Link copied without the selected point (your location and searched addresses are never put in links).',
+  /** Toast when the map position was left out because it may show the device location or a searched address (review
+   *  R1, D11): the link opens the event's own view instead. */
+  copiedNoView: 'Link copied without the map position, to keep out your location and searched addresses (they are never put in links).',
   /** The browser's own copy box when the clipboard cannot be used. */
   prompt: 'Copy this link',
   /** The banner of a link to a live event (or to the overview): {time} with its zone. */
