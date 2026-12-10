@@ -47,6 +47,11 @@ registry ensemble id (anything else raises ValueError before any request)
     model, t_ms (T,), members ["control", "member01", ...] (N labels)
     temp_c, rh_pct, wind_speed_ms, wind_dir_deg, precip_mm    (N, T, P) float64, gap-free
     fetched_ms, warnings
+    first_value_ms    the first hour any member had a value (brief 7, critique F18); the hours before it hold each
+                      member's first value (``fill_gaps``). Open-Meteo's AIFS ensemble starts at 00 UTC of the day
+                      it is asked on, so a fire run's 72 h spin-up can begin before it; ``member_weathers`` then says
+                      so in the run (``ENSEMBLE_PAST_HELD``). AIFS computes every 6 h and has no gusts (the app asks
+                      no gusts from ensembles); Open-Meteo fills its hours in between.
 
 Every request goes through :mod:`fire3d.http` (disk cache, retries, 4 concurrent): one multi-location request per
 <= 31-day chunk for all points. TTL: 30 min for live/forecast data, 30 days for archived data.
@@ -938,12 +943,15 @@ class OpenMeteoSource:
         labels = sorted(raw, key=lambda s: -1 if s == "control" else int(s[6:]))
         warnings: list[str] = []
         kept: list[str] = []
+        first_idx: int | None = None            # first hour any kept member has a value (F18: held before it)
         cols: dict[str, list[np.ndarray]] = {f: [] for f in ENSEMBLE_FIELDS}
         for lab in labels:
             fields = raw[lab]
             if any(f not in fields or not np.isfinite(fields[f]).any() for f in _ESSENTIAL):
                 warnings.append(f"{model} {lab}: missing essential variables; dropped")
                 continue
+            have = np.flatnonzero(np.isfinite(fields["temp_c"]).any(axis=1))
+            first_idx = int(have[0]) if first_idx is None else min(first_idx, int(have[0]))
             fields.setdefault("precip_mm", np.zeros((T, P)))
             w: list[str] = []
             fin = finalize_fields(fields, w, what=f"{model} {lab}")
@@ -959,7 +967,8 @@ class OpenMeteoSource:
             warnings.append(f"{model}: {len(kept)} of {size} members available")
         out: dict[str, Any] = {"source": f"open-meteo:ensemble:{token}", "model": model, "t_ms": t, "members": kept}
         out.update({f: np.stack(cols[f]) for f in ENSEMBLE_FIELDS})
-        out.update({"fetched_ms": max(fetched) if fetched else now, "warnings": warnings})
+        out.update({"fetched_ms": max(fetched) if fetched else now, "warnings": warnings,
+                    "first_value_ms": int(t[first_idx or 0])})
         return out
 
 

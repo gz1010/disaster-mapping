@@ -1024,6 +1024,19 @@ def weather_points(grid: Grid) -> list[tuple[lat, lon]]          # 4×4 cell cen
     stood in) while it exists: `x_i = x_anchor + (x_i − mean_ens)` in u/v/T/RH space, blending to raw members over
     6 h after it ends. Each member's `MemberWeather.driver` is the registry id; the run's `weather.drivers` lists the
     row (`ForecastDriver`), `weather.anchor` / `anchor_label` the anchor.
+    - **Before the first value** (brief 7, critique F18): an ensemble answer can begin after the start of the run's
+      weather window (the 72 h fuel-moisture spin-up). Open-Meteo's AIFS ensemble begins at 00 UTC of the day it is
+      asked (recorded 2026-12-10). Each member then holds its first value through the earlier hours, shifted onto the
+      anchor where the anchor has values, and the run says so: `ENSEMBLE_PAST_HELD` ("{label} has no values before
+      {time}. For the {n} hours before that, its runs repeat their first hour, shifted onto NOAA's 3 km weather.";
+      `{time}` in the fire's zone), or `ENSEMBLE_PAST_HELD_RAW` (without the last clause) when the anchor had none of
+      those hours. The source returns `first_value_ms` for this.
+    - **An AI-family ensemble** (AIFS) puts `AIFS_NOTE` first in the run's warnings ("Weather from ECMWF AIFS, another
+      model, experimental: … In testing: not yet scored."). A run that fell back to perturbed members carries the
+      fallback warning instead and no `AIFS_NOTE`.
+    - **Time budget:** 51 members (ECMWF IFS or AIFS) on `fixture-live` took 166 s on this project's 4-core cloud
+      computer (2 workers; 31 members: 112 s), inside the 240 s budget, both on the x2 downsampled grid after a member
+      passed the 20 s per-member cap (2026-12-10, backend-ai-weather).
   - **perturbed** (historical, or a fallback): 31 members around the deterministic series. Perturbations are AR(1)
     with τ = 8 h:
     - wind speed × lognormal (σ = 0.25)

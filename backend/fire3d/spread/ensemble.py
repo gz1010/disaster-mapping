@@ -441,6 +441,18 @@ def load_member_weathers_anchored(bundle_dir: Path, start_ms: int, horizon_h: in
     return mws, kind, source, warnings, anchor
 
 
+def model_note(kind: str) -> str | None:
+    """The run warning a weather model's runs carry: ``AIFS_NOTE`` for an AI-family registry ensemble that actually
+    drove the run (brief 7, PLAN-7 3.4 / 6.1; a run that fell back to perturbed members carries the fallback warning
+    instead), None otherwise."""
+    from ..weather import copy as wcopy
+
+    m = registry.find(kind) if registry.is_ensemble(kind) else None
+    if m is not None and m.family == "ai":
+        return wcopy.AIFS_NOTE
+    return None
+
+
 @dataclass
 class ForecastSetup:
     """Everything a forecast needs before the members run."""
@@ -522,6 +534,9 @@ def prepare_forecast(
     dets = load_polar_detections(bdir)
     mws, kind, source, w_wx, anchor = load_member_weathers_anchored(bdir, start, horizon, kind, members)
     warnings += w_wx
+    note = model_note(kind)
+    if note:
+        warnings.insert(0, note)          # first, so the run's own list opens with it (PLAN-7 6.1)
     progress("weather", 1.0, f"{len(mws)} {kind} member(s) ready")
     return ForecastSetup(
         bundle_dir=bdir,

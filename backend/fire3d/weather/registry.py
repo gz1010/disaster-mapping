@@ -16,8 +16,8 @@ the forecast members (``build/weather_bundle.py``), the fire run (``spread/ensem
   several models takes the lowest status (:func:`lowest_status`).
 * **Credits.** NOAA rows credit NOAA NCEP via Open-Meteo (CC BY 4.0; Open-Meteo's licence page read 2026-12-10:
   "API data are offered under Attribution 4.0 International (CC BY 4.0)"). The ECMWF credit holds ``{year}``, filled
-  in with the UTC year of the run's issue time or the answer's ``served_ms`` (N4); backend-ai-weather confirms its
-  wording on ECMWF's open-data page.
+  in with the UTC year of the run's issue time or the answer's ``served_ms`` (N4); its wording follows ECMWF's
+  open-data page and terms of use (read 2026-12-10, backend-ai-weather).
 
 ``contracts.EnsembleKind`` stays a ``Literal`` (pydantic needs one); a test holds it, and the TypeScript literal,
 equal to :func:`ensemble_ids` plus ``perturbed`` and ``none``.
@@ -44,15 +44,23 @@ OPEN_METEO_TERMS = "https://open-meteo.com/en/licence"
 ECMWF_URL = "https://www.ecmwf.int/"
 ECMWF_TERMS = "https://www.ecmwf.int/en/forecasts/datasets/open-data"
 TERMS_CHECKED = "2026-12-10"            # Open-Meteo's licence page and model pages, read by backend-foundations
+# ECMWF's open-data page and its "Use of data accessed via this service" terms (apps.ecmwf.int/datasets/licences/
+# general/), read by backend-ai-weather (R16): IFS and AIFS open data are CC BY 4.0 under the ECMWF Terms of Use
+ECMWF_TERMS_CHECKED = "2026-12-10"
 
 
 def _noaa_credit(what: str) -> str:
     return f"NOAA NCEP {what}, via Open-Meteo.com (CC BY 4.0)"
 
 
-# PLAN-7 6.1 (verbatim). {year}: the UTC year of the run's issue time or the answer's served_ms (N4).
+# PLAN-7 6.1. {year}: the UTC year of the run's issue time or the answer's served_ms (N4). Checked on ECMWF's pages
+# on 2026-12-10 (backend-ai-weather, R16): the data-product attribution there is the copyright line with "[year]",
+# "Source: www.ecmwf.int", the CC BY 4.0 statement and link, the liability sentence and a note on modifications, as
+# below; its Terms of Use also ask that results show they are "based on data and products of the European Centre for
+# Medium-Range Weather Forecasts (ECMWF)", so that sentence follows the source line (the one addition to PLAN-7 6.1).
 ECMWF_CREDIT = (
-    "© {year} European Centre for Medium-Range Weather Forecasts (ECMWF). Source: www.ecmwf.int. This data is "
+    "© {year} European Centre for Medium-Range Weather Forecasts (ECMWF). Source: www.ecmwf.int. These forecasts are "
+    "based on data and products of the European Centre for Medium-Range Weather Forecasts (ECMWF). This data is "
     "published under a Creative Commons Attribution 4.0 International (CC BY 4.0). "
     "https://creativecommons.org/licenses/by/4.0/. ECMWF does not accept any liability whatsoever for any error or "
     "omission in the data, their availability, or for any loss or damage arising from their use. Modified: filled in "
@@ -148,7 +156,7 @@ ROWS: tuple[WeatherModel, ...] = (
         long_label="ECMWF IFS ensemble, 51 runs (physics-based model)",
         issuer="ECMWF", family="physics", role="ensemble", members=51, grid_km=25.0, step_h=3, reach_h=360,
         provider=OPEN_METEO, provider_model="ecmwf_ifs025", credit=ECMWF_CREDIT, credit_url=ECMWF_URL,
-        terms_url=ECMWF_TERMS, terms_checked=TERMS_CHECKED, status="shown",
+        terms_url=ECMWF_TERMS, terms_checked=ECMWF_TERMS_CHECKED, status="shown",
         note=("Boxes of about 25 km, 3-hourly steps filled in to hourly by Open-Meteo. Weather services keep it for "
               "about 90 days."),
         has_gusts=False, history_days=90,
@@ -158,7 +166,7 @@ ROWS: tuple[WeatherModel, ...] = (
         long_label="ECMWF AIFS ensemble, 51 runs (AI model)",
         issuer="ECMWF", family="ai", role="ensemble", members=51, grid_km=25.0, step_h=6, reach_h=360,
         provider=OPEN_METEO, provider_model="ecmwf_aifs025", credit=ECMWF_CREDIT, credit_url=ECMWF_URL,
-        terms_url=ECMWF_TERMS, terms_checked=TERMS_CHECKED, status="shadow",
+        terms_url=ECMWF_TERMS, terms_checked=ECMWF_TERMS_CHECKED, status="shadow",
         note=("Another model, experimental: ECMWF's AI weather model. Boxes of about 25 km. It computes every 6 hours; "
               "Open-Meteo fills in the hours between. No gusts."),
         has_gusts=False, history_days=90,

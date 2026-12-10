@@ -20,9 +20,12 @@ ANCHOR_WARNINGS = (ANCHOR_RRFS_USED, ANCHOR_RRFS_AFTER_ERROR, ANCHOR_GFS_ONLY)
 # --- AIFS runs (backend-ai-weather, PLAN-7 3.4) --------------------------------------------------------------------
 AIFS_NOTE = ("Weather from ECMWF AIFS, another model, experimental: an AI weather model with about 25 km boxes and "
              "6-hourly steps filled in to hourly. In testing: not yet scored.")
-# only when a fire run's window starts before the ensemble's first value (critique F18)
+# only when a fire run's window starts before the ensemble's first value (critique F18). {time} is the fire's local
+# time ("Dec 10, 00:00 PST"); {n} the hours held. The _RAW variant (backend-ai-weather) is used when the 3 km anchor
+# had none of those hours, so the members were not shifted onto it there.
 ENSEMBLE_PAST_HELD = ("{label} has no values before {time}. For the {n} hours before that, its runs repeat their "
                       "first hour, shifted onto NOAA's 3 km weather.")
+ENSEMBLE_PAST_HELD_RAW = "{label} has no values before {time}. For the {n} hours before that, its runs repeat their first hour."
 
 # --- comparison and outlook reasons (backend-ai-weather, PLAN-7 3.4); quota: sources.weather.quota_message ---------
 COMPARE_LIVE_ONLY = ("Model comparison is for live fires only: weather services keep these forecasts for about 90 "
@@ -33,6 +36,10 @@ COMPARE_OUT_OF_REACH = "{label} reaches {reach_h} hours ahead; later hours are e
 
 def ensemble_past_held(label: str, time: str, n: int) -> str:
     return ENSEMBLE_PAST_HELD.format(label=label, time=time, n=int(n))
+
+
+def ensemble_past_held_raw(label: str, time: str, n: int) -> str:
+    return ENSEMBLE_PAST_HELD_RAW.format(label=label, time=time, n=int(n))
 
 
 def compare_model_unavailable(label: str) -> str:

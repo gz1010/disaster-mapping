@@ -39,7 +39,7 @@ from ..sources.weather import (BLEND_H, OpenMeteoSource, WeatherError, WeatherSo
                                hourly_axis, uv_to_wind, water_year_precip, water_year_start_ms, wind_to_uv)
 from ..spread.moisture import (daily_gsi, dead_fuel_moisture, ffwi, greenup_fraction, gsi_live_fuel_moisture, gsi_mean,
                                live_fuel_moisture)
-from ..timeutil import DAY_MS, HOUR_MS, floor_hour_ms, local_month, ms_to_iso, now_ms, zone_of
+from ..timeutil import DAY_MS, HOUR_MS, floor_hour_ms, fmt_local, local_month, ms_to_iso, now_ms, zone_of
 from ..types import BuildContext, MemberWeather
 from ..weather import copy as wcopy
 from ..weather import registry
@@ -772,6 +772,25 @@ def _note_stored_anchor(gw: GridWeather, b_ms: int, manifest: dict, warnings: li
         warnings.append(note)
 
 
+def past_held_note(kind: str, first_value_ms: int | None, a_ms: int, gw: GridWeather, tz: str | None) -> str | None:
+    """``ENSEMBLE_PAST_HELD`` (PLAN-7 6.1, critique F18) when the ensemble's first value comes after the start of the
+    run's weather window ``a_ms`` (the 72 h fuel-moisture spin-up), else None. ``fill_gaps`` held each member's first
+    value through those hours, and :func:`bias_corrected_members` shifted the members onto the 3 km anchor wherever
+    the anchor had values. When the anchor had none of those hours, the variant without that clause is used
+    (``ENSEMBLE_PAST_HELD_RAW``), so the sentence never claims a shift that did not happen."""
+    if first_value_ms is None or int(first_value_ms) <= int(a_ms):
+        return None
+    t = np.asarray(gw.t_ms, dtype=np.int64)
+    held = (t >= int(a_ms)) & (t < int(first_value_ms))
+    n = int(held.sum())
+    if n <= 0:
+        return None
+    label = registry.label(kind) if registry.find(kind) is not None else kind
+    when = fmt_local(int(first_value_ms), tz)
+    anchored = bool(np.asarray(gw.hrrr, dtype=bool)[held].any())
+    return wcopy.ensemble_past_held(label, when, n) if anchored else wcopy.ensemble_past_held_raw(label, when, n)
+
+
 def deterministic_grid(bdir: Path, manifest: dict, a_ms: int, b_ms: int, source: WeatherSource, warnings: list[str],
                        *, prefer_fresh: bool = False) -> GridWeather:
     """Deterministic 4 x 4 weather on ``[a, b]``: the bundle's stored weather when it covers the window (always for
@@ -872,6 +891,9 @@ def member_weathers(bundle_dir: Path, start_ms: int, horizon_h: int, ensemble: s
         else:
             warnings.extend(str(w) for w in ens.get("warnings", []))
             raw = bias_corrected_members(gw, ens, want, warnings)
+            held_note = past_held_note(kind, ens.get("first_value_ms"), a, gw, zone_of(manifest))
+            if held_note:
+                warnings.append(held_note)
             if len(raw) < want:
                 warnings.append(f"{kind}: {len(raw)} members available (asked for {want})")
             corrected = "bias-corrected to " + gw.source if gw.hrrr.any() else "raw"
