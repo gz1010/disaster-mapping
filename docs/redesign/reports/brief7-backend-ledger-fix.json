@@ -1,0 +1,68 @@
+{
+  "role": "backend-ledger-fix",
+  "brief": 7,
+  "status": "done",
+  "summary": "All eight review findings were verified and fixed (R4, R6 by documentation; R7 in part). R1 (major): the Scorecard leaves synthetic test data (provider 'fixture', or a fixture-* demo bundle) out of the live and official rows and out of historical_runs, so demo gauge forecasts never appear under the National Weather Service's name; ledger backfill skips the demo bundles unless --include-fixtures. R2: the National Water Model row counts forecasts only (no analysis_assimilation). R3: fire runs whose status is below their ensemble's (an RRFS anchor) get their own row with the lower status right after the ensemble's row; rows are keyed by label. R4: the cap-fill numbers are best cases at 8 runs per fire per day, with a 16-a-day figure (about 32 / 15 days). R5: the no-ensemble row reads 'Fire spread model with one weather forecast (small random changes, or a single run)'. R6: historical_runs documented as fire runs only. R7: a fifth example answer scorecard-states.json with every state the page draws. R8: a row's issuer comes from its newest record.",
+  "commits": [
+    "0e5f3e8 brief 7 backend-ledger-fix: R1 synthetic records never counted; R2 NWM analyses not forecasts; R3 RRFS-anchored runs in their own tagged row; R5 R6 R7 R8",
+    "8e538db brief 7 backend-ledger-fix: R4 size numbers as best cases; SPEC 5.5 and the as-built note for R1-R8",
+    "de6ac03 brief 7 backend-ledger-fix: example records take their model ids from the registry",
+    "(this commit) brief 7 backend-ledger-fix: review Fixes section and report"
+  ],
+  "files": [
+    "backend/fire3d/ledger/scorecard.py",
+    "backend/fire3d/ledger/hooks.py",
+    "backend/fire3d/ledger/examples.py",
+    "backend/fire3d/cli.py",
+    "backend/fire3d/contracts.py",
+    "web/src/api/modelTypes.ts",
+    "web/src/api/__fixtures__/ledger/scorecard-backfilled.json",
+    "web/src/api/__fixtures__/ledger/scorecard-states.json",
+    "backend/tests/test_scorecard.py",
+    "backend/tests/test_ledger_thin.py",
+    "backend/tests/test_ledger_fixtures.py",
+    "SPEC.md",
+    "docs/redesign/contract7/backend-ledger.md",
+    "docs/redesign/progress/brief7-backend-ledger.md",
+    "docs/redesign/reviews-7/backend-ledger.md",
+    "docs/redesign/reports/brief7-backend-ledger-fix.json"
+  ],
+  "findings": {
+    "R1": "fixed: scorecard.py leaves out hooks.is_synthetic records (provider fixture, or where_id fixture-*) from live, official and historical_runs; they stay in the ledger and in ledger totals; ledger backfill skips fixture-* and synthetic flood bundles unless --include-fixtures (prints how many it skipped). Chose exclusion over a 'Synthetic test data' row: the contract has no flag for it and its kind would be wrong in either block.",
+    "R2": "fixed: scorecard.is_nwm_forecast drops analysis_assimilation and any series starting before its reference time from the NWM row; the analyses stay recorded.",
+    "R3": "fixed by splitting: scorecard.fire_rows gives runs whose status is below their ensemble's their own row (same model_id, lower status, label '{row label}, NOAA RRFS (3 km) for the first hours', or '{row label} (runs made while a model was in testing)' after a promotion); the no-ensemble group likewise; labels unique per block (tested).",
+    "R4": "fixed in docs: contract7 note and progress note state 92 / 31 days as best cases at 8 runs per fire per day and add about 32 / 15 days at 16 a day; no code change needed (cap and thinning bound the folder).",
+    "R5": "fixed: FIRE_OTHER_LABEL 'Fire spread model with one weather forecast (small random changes, or a single run)' covers perturbed and none runs (the index cannot tell them apart); listed as backend copy in the note.",
+    "R6": "fixed in docs: historical_runs stays fire runs only; contracts.py and modelTypes.ts comments now say fire runs; past-flood records kept but not shown.",
+    "R7": "fixed in part: new scorecard-states.json (weather rows, RRFS row in testing, AI row, no-ensemble row, NWM with its analysis left out, NWS row, historical_runs 2, warn true); enabled false and a thinned record are not covered (one-field edits on a copy in web tests; noted).",
+    "R8": "fixed: a row's issuer is its newest record's; a row without records names the back-test file's version."
+  },
+  "verification": {
+    "backend_pytest": "cd backend && uv run pytest -q: 1692 passed, 9 skipped (skips need real bundles or fixture-east). The first full run caught test_weather_registry's grep (quoted model ids in ledger/examples.py), fixed in de6ac03.",
+    "role_tests": "test_scorecard, test_ledger_*, test_live_housekeeping, test_floods_live, test_floods_build, test_model_contracts: 154 passed",
+    "web_typecheck": "green",
+    "web_lint": "55 warnings, all in src/scene (the baseline); none added",
+    "web_test": "174 files, 2212 passed, 3 skipped",
+    "web_build": "green",
+    "live_api": "API on port 8751, FIRE3D_LIVE=0, scratch data folder with copies of fixture-live, fixture-demo and fixture-flood: ledger backfill recorded 0 and skipped 3 demo bundles; --include-fixtures recorded 10; GET /api/scorecard 200 no-cache with every row Not yet tested and historical_runs 0 (ledger.records 10); after writing the example records into the same scratch ledger the rows matched scorecard-states.json (GFS 3 too_few, then GFS + RRFS 1 in testing; NWM 1 with its analysis listed by GET /api/ledger but not counted); a 6 h run posted on fixture-live was recorded (live, provider fixture) and changed no count. Server stopped by its PIDs; port closed.",
+    "real_ledger_untouched": "data/ledger/ does not exist after the tests, the example generation and the live check",
+    "screenshots": "none: no screen changed (the Scorecard page is still web-foundations' stub; web-scorecard is not built)",
+    "leak_scan": "count-only: 0 files with the FIRMS key among the changed files, the scratch ledger and the server log; EARTHDATA_TOKEN unset",
+    "wording_scan": "no 'safe', 'low risk', 'better', 'smarter', 'advanced', 'more accurate', 'Google', 'WeatherNext', 'all-clear' or the reference demo's name in scorecard.py, examples.py or scorecard-states.json"
+  },
+  "contract_deviations": [
+    "No shape change. Comments only in contracts.py and modelTypes.ts: ScorecardCount.model_id is not unique (a fire row's runs in testing have their own row), label is unique within a block; Scorecard.live never counts synthetic test data; historical_runs is fire runs only.",
+    "PLAN-7 7.6's CLI check ('backfill on the fixtures ... so the Scorecard has rows for the screenshots') no longer gives counted rows: synthetic data is never counted (review R1). backfill --include-fixtures still records the fixtures; scorecard-states.json gives the web tests every state."
+  ],
+  "known_issues": [
+    "A run made on a demo bundle (fixture-*) is still recorded by the hook (the isolation test relies on it); the Scorecard ignores it and `ledger remove --provider fixture` removes fixture-weather records. A demo-bundle run on real weather (provider open-meteo) is not matched by that removal; it is still never counted.",
+    "The no-ensemble row covers both perturbed and single ('none') runs, because the index does not store the ensemble kind; the label says both.",
+    "scorecard-states.json does not include enabled:false or a thinned record.",
+    "Open-Meteo was not asked: everything was checked on fixture data and example records (no live weather fetch needed for these fixes)."
+  ],
+  "cross_role_requests": [
+    "web-scorecard: key Scorecard rows by label (unique within a block; model_id is not unique: an RRFS-anchored row shares its ensemble's id, and the no-ensemble and NWM rows are both null). A row's tag follows its own model_status. Use web/src/api/__fixtures__/ledger/scorecard-states.json for state tests (scorecard-backfilled.json now shows saved-but-not-counted demo data: every row Not yet tested). On a real API with only demo bundles, the live and official rows read Not yet tested; that is the honest state, not a bug.",
+    "orchestrator (README): `ledger backfill` records real bundles only; `ledger backfill --include-fixtures` adds the demo bundles (fixture-*), which are saved but never counted on the Scorecard. The cap-fill numbers to quote are best cases: about 92 / 31 days with 3 / 6 live fires at 8 runs per fire per day, about 32 / 15 days at 16 a day."
+  ],
+  "remaining_work": "None for this role."
+}

@@ -237,3 +237,61 @@ Count: **0 blockers, 1 major, 3 minor, 4 nits.**
 - **Contract triple:**
   - Unchanged by this role, and `test_model_contracts.py` passes.
   - SPEC §5.5 and §6 match the routes as built (422 and 404, `no-cache`, `limit` 1-200).
+
+## Fixes
+
+By backend-ledger-fix, 2026-12-10, on `claude/cool-mayer-ki7to6`. Commits: **0e5f3e8** (code, tests, examples),
+**8e538db** (SPEC §5.5, the contract7 note, the progress note), **de6ac03** (the example records take their model ids
+from the registry: the registry grep test caught quoted ids in `ledger/examples.py`), and the commit that adds this
+section and the report.
+I checked each finding against the code first; all eight were right.
+
+In plain words: demo data no longer counts as real forecasts anywhere on the Scorecard, and the demo flood's made-up
+river forecasts are never shown under the National Weather Service's name. River-flow analyses are no longer counted
+as forecasts. Fire runs that used the in-testing RRFS weather now have their own row with the "In testing" status, so
+the "Used by default" row holds only runs of the default weather. The size estimate now says it is a best case.
+
+| Finding | Done | What changed |
+|---|---|---|
+| R1 (major) | Fixed | `scorecard.py` leaves out every record of synthetic test data (`hooks.is_synthetic`: provider `fixture`, or `where_id` starting `fixture-` whatever weather it used) from `live`, `official` and `historical_runs`. They stay in the ledger and in `ledger` (the folder's size). `ledger backfill` skips the demo bundles (`fixture-*`, flood bundles marked synthetic) unless `--include-fixtures` and prints how many it skipped; `hooks.backfill(include_fixtures=False)` returns `skipped_fixtures`. A run made on a demo bundle is still recorded by the hook (the isolation test relies on it) and still not counted. I chose leaving them out over one "Synthetic test data" row: the contract has no flag for such a row, its kind would be wrong in either block, and web-scorecard could not hide it reliably. |
+| R2 (minor) | Fixed | The NWM row counts only forecasts (`scorecard.is_nwm_forecast`): not `analysis_assimilation`, and not a series that starts before its reference time. The analyses are still recorded. |
+| R3 (minor) | Fixed (split) | `scorecard.fire_rows`: a fire run whose status is below its ensemble's gets its own row right after the ensemble's row, with the same `model_id`, the lower status, and the label "{row label}, NOAA RRFS (3 km) for the first hours" (the models that have that status now). If those runs' models were promoted later, the label is "{row label} (runs made while a model was in testing)". The no-ensemble row is split the same way. Rows are keyed by `label`, which is unique in each block (tested); `model_id` is not unique. Splitting keeps the default row's future scores free of in-testing runs, which the "lowest status of the row" option would not. |
+| R4 (minor) | Fixed (docs) | The contract7 note and the progress note now call 92 / 31 days best cases at 8 runs per fire per day, explain the 2 % area rule, and add about 32 / 15 days at 16 runs a day. No code change: the cap and thinning bound the folder. |
+| R5 (nit) | Fixed | The no-ensemble row reads "Fire spread model with one weather forecast (small random changes, or a single run)". It covers both `perturbed` and `none` runs, which the index cannot tell apart; the words follow `plainLanguage.ensemblePhrase`. The note lists the labels as backend copy. |
+| R6 (nit) | Fixed (docs) | `historical_runs` stays fire runs only (it fits "Also saved: {n} back-tests made in the app"). The comments in `contracts.py` and `modelTypes.ts` (both owned by this role) now say "fire runs", and the note says past-flood records are kept but not shown. |
+| R7 (nit) | Fixed in part | New example `scorecard-states.json`: example records written straight into a temporary ledger (made-up `*-example-*` fires and flood, never real forecasts, never served). It has weather rows, an RRFS row in testing, the AI row in testing, the no-ensemble row, the NWM row with its analysis left out, the NWS row, `historical_runs` 2 and `warn: true` (85 % full). `test_ledger_fixtures.py` checks it. Not covered: `enabled: false` and a `thinned` record. These are one-field edits on a copy in a web test, and the note says so. |
+| R8 (nit) | Fixed | A row's issuer comes from its newest record. A row with no records still names the back-test file's version. |
+
+Tests added or changed: `test_scorecard.py` (synthetic data not counted, `is_synthetic`, NWM analyses, split rows and
+the label after a promotion, the issuer from the newest record; the main roll-up test now expects the RRFS row),
+`test_ledger_thin.py` (backfill skips the demo bundles unless asked), `test_ledger_fixtures.py` (the new example, all
+rows "Not yet tested" in the backfilled one, unique labels).
+
+Checks:
+
+- **Backend gate:** `uv run pytest -q` gave 1692 passed and 9 skipped. The skipped tests need real bundles or
+  fixture-east. The first full run had one failure, the registry grep test, which de6ac03 fixed. The role's own tests
+  (154) also passed on their own.
+- **Web gate:** typecheck passed; lint gave 55 warnings, all in `src/scene`; 174 test files, 2212 passed and 3
+  skipped; the build passed.
+- **Live API** on port 8751, with `FIRE3D_LIVE=0` and a scratch data folder holding copies of fixture-live,
+  fixture-demo and fixture-flood:
+  - `ledger backfill` recorded 0 and said it skipped 3 demo bundles. `--include-fixtures` recorded 10.
+  - `GET /api/scorecard` (200, `no-cache`) had every row "Not yet tested" and `historical_runs` 0, with
+    `ledger.records` 10.
+  - After the example records were written into the same scratch ledger, the rows matched `scorecard-states.json`:
+    GFS (3, too few), then GFS with RRFS (1, in testing), and the NWM row at 1 forecast (its analysis kept, as
+    `GET /api/ledger` showed).
+  - A 6-hour run posted on fixture-live was recorded (`live`, provider `fixture`) and changed no count.
+  - The server was stopped by its PIDs, and the port was closed afterwards.
+- **Screenshots:** none. No screen changed. The Scorecard page is still web-foundations' stub, because web-scorecard
+  is not built yet.
+- **Leak scan (count only):** 0 files with the FIRMS key among the changed files, the scratch ledger and the server
+  log. `EARTHDATA_TOKEN` is not set.
+
+For web-scorecard: key the rows by `label`, and use `scorecard-states.json` for state tests. On a real API, the
+Scorecard's live and official rows read "Not yet tested" until real forecasts are recorded, because demo data never
+counts.
+
+For the orchestrator (README): `ledger backfill` records only real bundles. `--include-fixtures` adds the demo ones,
+which are saved but never counted.
