@@ -57,8 +57,6 @@ export const OFFICIAL_NONE = 'No NWS fire weather alert is listed for this area 
 export const OFFICIAL_NONE_LINK = { text: 'weather.gov', href: 'https://www.weather.gov/' } as const
 export const OFFICIAL_ERROR = 'NWS fire weather alerts could not be loaded just now.'
 export const OFFICIAL_LOADING = 'Checking NWS fire weather alerts…'
-/** A past fire's alerts are the ones at the timeline time (the archived copy). */
-export const OFFICIAL_AT_TIME = 'Alerts listed at the timeline time.'
 
 // ------------------------------------------------------------------------------------------- the model outlook
 
@@ -72,7 +70,9 @@ export const OUTLOOK_LEGEND =
   'A run counts on a day when it has at least one hour with humidity at or below 15 % and wind at or above 15 mph (24 km/h) at the same time.'
 /** Shown with the AIFS row (F7). */
 export const OUTLOOK_LEGEND_AIFS = 'ECMWF AIFS computes every 6 hours, so it can miss a short dry, windy spell between its steps.'
-export const outlookZero = (n: number): string => `0 of ${n} runs. Not an all-clear: these models smooth out local winds and dryness.`
+/** The second half of the zero wording: under the strip once when a zero cell is shown (the cell keeps "0 of {n} runs"). */
+export const OUTLOOK_ZERO_NOTE = 'Not an all-clear: these models smooth out local winds and dryness.'
+export const outlookZero = (n: number): string => `0 of ${n} runs. ${OUTLOOK_ZERO_NOTE}`
 export const OUTLOOK_NO_DATA = 'No data for this day.'
 export const OUTLOOK_LOADING = 'Loading the model outlook…'
 export const OUTLOOK_ERROR = 'The model outlook could not be loaded. Try again later.'

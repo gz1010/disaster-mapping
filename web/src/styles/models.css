@@ -542,3 +542,226 @@
 .mdl-credit-line {
   display: block;
 }
+
+/* ------------------------------------------------------------------------------------- box headings */
+.mdl-official,
+.mdl-outlook {
+  padding: 8px 10px 10px;
+}
+.mdl-box-h {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  font-size: var(--m-fs-md, 13px);
+  font-weight: 600;
+  color: var(--m-text, var(--text, #f0f0f0));
+}
+
+/* ------------------------------------------------------------------------------------- the official NWS block */
+/* official information keeps the app's official ink and its own box; never the model amber */
+.mdl-official {
+  border-left: 3px solid var(--m-official-line, rgba(143, 211, 168, 0.6));
+}
+.mdl-official-tag {
+  padding: 0 6px;
+  border: 1px solid var(--m-official-line, rgba(143, 211, 168, 0.6));
+  border-radius: 999px;
+  font: 600 9.5px / 16px var(--m-font-ui, var(--font-ui, system-ui));
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--m-official-ink, #8fd3a8);
+}
+.mdl-official-list {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mdl-official-event {
+  margin: 0;
+  line-height: 1.45;
+}
+.mdl-official-event strong {
+  color: var(--m-alert, #ee7aa0);
+}
+.mdl-official-when {
+  color: var(--m-text-2, var(--text-2, #cfcfcf));
+}
+.mdl-official-quote {
+  margin: 3px 0 0;
+  padding-left: 8px;
+  border-left: 2px solid var(--m-border-strong, var(--hairline-strong, rgba(200, 200, 200, 0.28)));
+  line-height: 1.45;
+  color: var(--m-text-body, var(--text-body, #e6e6e6));
+}
+.mdl-official-meta {
+  margin: 3px 0 0;
+  font-size: var(--m-fs-xs, 11px);
+  color: var(--m-text-3, var(--text-3, #9a9a9a));
+}
+.mdl-official-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--m-text-2, var(--link, #e0e0e0));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ------------------------------------------------------------------------------------- the model outlook */
+.mdl-switch-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  min-height: 32px;
+}
+.mdl-switch-text {
+  font-size: var(--m-fs-sm, 12px);
+  color: var(--m-text-2, var(--text-2, #cfcfcf));
+}
+.mdl-ol {
+  margin-top: 8px;
+  --mdl-ol-date-h: 22px;
+  --mdl-ol-cell-h: 40px;
+}
+.mdl-ol-days,
+.mdl-ol-cells {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mdl-ol-date {
+  font: 500 10.5px / var(--mdl-ol-date-h) var(--m-font-mono, var(--font-mono, monospace));
+  color: var(--m-text-2, var(--text-2, #cfcfcf));
+  white-space: nowrap;
+}
+.mdl-ol-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  font-size: var(--m-fs-xs, 11px);
+  color: var(--m-text-body, var(--text-body, #e6e6e6));
+  font-variant-numeric: tabular-nums;
+}
+.mdl-ol-cell.is-zero .mdl-ol-count,
+.mdl-ol-cell.is-nodata .mdl-ol-count {
+  color: var(--m-text-3, var(--text-3, #9a9a9a));
+}
+.mdl-ol-bar {
+  display: block;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+.mdl-ol-bar i {
+  display: block;
+  height: 100%;
+  background: var(--chart-forecast, #f5c060);
+}
+.mdl-ol-cell.is-ai .mdl-ol-bar i {
+  background: repeating-linear-gradient(135deg, var(--chart-forecast, #f5c060) 0 2px, rgba(245, 192, 96, 0.25) 2px 4px);
+}
+.mdl-ol-more {
+  color: var(--m-text-3, var(--text-3, #9a9a9a));
+  line-height: 1.35;
+}
+.mdl-ol-label {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 2px;
+  height: var(--mdl-ol-cell-h);
+  font-size: var(--m-fs-xs, 11px);
+  line-height: 1.25;
+  color: var(--m-text-2, var(--text-2, #cfcfcf));
+}
+.mdl-ol-corner {
+  display: block;
+  height: var(--mdl-ol-date-h);
+}
+
+/* wide (the Command drawer): model names on the left, 10 day columns; the long words stay for screen readers */
+@container mdl (min-width: 620px) {
+  .mdl-ol {
+    display: grid;
+    grid-template-columns: minmax(110px, 140px) minmax(0, 1fr);
+    gap: 0 8px;
+  }
+  .mdl-ol-days {
+    display: grid;
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+  }
+  .mdl-ol-day {
+    padding: 0 6px;
+    border-left: 1px solid var(--m-border, var(--hairline, rgba(200, 200, 200, 0.12)));
+    min-width: 0;
+  }
+  .mdl-ol-date {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mdl-ol-cell {
+    height: var(--mdl-ol-cell-h);
+  }
+  .mdl-ol-cell .mdl-ol-model,
+  .mdl-ol-cell .mdl-ol-more {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* narrow (phones, the Forensic panel): one row per day, the models as lines inside */
+@container mdl (max-width: 619.98px) {
+  .mdl-ol-labels {
+    display: none;
+  }
+  .mdl-ol-days {
+    display: flex;
+    flex-direction: column;
+  }
+  .mdl-ol-day {
+    display: grid;
+    grid-template-columns: 82px minmax(0, 1fr);
+    gap: 8px;
+    padding: 6px 0;
+    border-top: 1px solid var(--m-border, var(--hairline, rgba(200, 200, 200, 0.12)));
+  }
+  .mdl-ol-date {
+    line-height: 1.4;
+  }
+  .mdl-ol-cells {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .mdl-ol-cell {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 8px;
+    align-items: baseline;
+  }
+  .mdl-ol-model {
+    color: var(--m-text-2, var(--text-2, #cfcfcf));
+  }
+  .mdl-ol-bar,
+  .mdl-ol-more {
+    grid-column: 1 / -1;
+  }
+}
+.mdl-ol + .mdl-note {
+  margin-top: 10px;
+}
