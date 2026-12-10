@@ -1,6 +1,6 @@
 # Disaster Mapping forecast validation
 
-Section 10 (outside California, brief 3) was added on 2026-10-23 by the brief-3 validation run. Sections 1-9: last updated 2026-10-17 (evening) by the backend follow-up run, which added the live forecast start (section 6);
+Section 11 (the weather anchor, brief 7; not a skill test) was added on 2026-12-10. Section 10 (outside California, brief 3) was added on 2026-10-23 by the brief-3 validation run. Sections 1-9: last updated 2026-10-17 (evening) by the backend follow-up run, which added the live forecast start (section 6);
 sections 5.2, 5.3 and 6.3 were re-checked against the code and the published bundles on 2026-10-18. It
 covers the spread forecast in `backend/fire3d/spread/` with the defaults in `backend/fire3d/config.py`
 (`FORECAST_*`, `DROUGHT_ADJUSTED_LFM`, `LIVE_START_LATEST_PASS`). All numbers come from the published bundles in
@@ -1286,3 +1286,64 @@ uv run python scripts/validate_us_fires.py tables --runs runs --checks checks.js
 
 The label run of a large fire takes 2-60 min with 3 worker processes on this 4-vCPU cloud machine (Greer, the
 slowest, 61 min while other jobs shared the CPU).
+
+## 11. Weather anchor, Dec 2026 (brief 7)
+
+Written 2026-12-10 by the brief-7 backend-foundations run. **This section is not a skill test.** It records what was
+checked about the 3 km weather that a fire run leans on for its first hours (its "anchor"), and what the code does
+when that weather stops. No fire score in this document changed.
+
+**Why.** Every score above was measured with NOAA HRRR as the anchor, fetched from Open-Meteo. On 2026-12-10
+Open-Meteo labels HRRR "Discontinues with future RRFSv2 release" and asks users to move to NOAA's newer 3 km model,
+RRFS, which NOAA put in service on 2026-11-03. No end date for HRRR is given.
+
+**What the feed answered on 2026-12-10** (one point, 34.2 N 118.1 W, one request at 16:08 UTC by the brief-7 planner;
+the answer is kept for tests in `backend/tests/data/weather7/open-meteo-hrrr-rrfs-2026-12-10.json`):
+
+| Model | Hours with data | Reaches | Gusts |
+|---|---|---|---|
+| HRRR (`gfs_hrrr`) | 85 (Dec 9 00 UTC to Dec 12 12 UTC) | 45 h ahead | yes |
+| RRFS (`ncep_rrfs_conus`) | 115 (Dec 9 00 UTC to Dec 13 18 UTC) | 75 h ahead | yes |
+| GFS (`gfs_seamless`) | 120 (the whole request) | the whole request | yes |
+
+**How far RRFS was from HRRR at that point**, over their 85 common hours (mean absolute difference, and the mean of
+RRFS minus HRRR):
+
+| Variable | Mean absolute difference | RRFS minus HRRR, on average |
+|---|---|---|
+| Temperature | 1.25 °C | −1.09 °C (RRFS cooler) |
+| Relative humidity | 14.4 percentage points | +14.0 points (RRFS wetter) |
+| Wind speed | 1.16 m/s | −0.30 m/s |
+| Wind gusts | 1.34 m/s | −0.19 m/s |
+
+One point over 3.5 days says nothing about which model is right. But a humidity shift of 14 points changes how dry
+the fuels are, so RRFS must not quietly replace HRRR. Open-Meteo keeps no RRFS archive, so the 15 test fires of 2025
+cannot be re-run with RRFS: an RRFS-anchored forecast is untested.
+
+**What the code does now** (SPEC 8.4, `backend/fire3d/sources/weather.py`):
+- HRRR stays the anchor while it has forecast hours.
+- When HRRR has no value at or after the first forecast hour, one more request asks for RRFS over the forecast part.
+  RRFS fills the anchor slot, GFS the hours after RRFS's 84 h. The run says so in plain words ("NOAA HRRR returned no
+  forecast hours, so NOAA RRFS (3 km) was used in its place for the first hours. RRFS has not been tested with this
+  fire model yet."); the app tags such runs "In testing" (brief-7 web work).
+- When the combined request gets an error answer (HTTP 4xx), it is asked once more for GFS alone, then RRFS as above.
+- When neither 3 km model has forecast hours, GFS alone is used, with a warning that the tests used HRRR.
+- Every run records its anchor (`forecast.json` `weather.anchor`, and the run list entry), so runs made with RRFS
+  can be told apart and scored later.
+
+**How a retired model answers** (one live request, 2026-12-10 17:43 UTC: `api.open-meteo.com/v1/forecast`, one point,
+`hourly=temperature_2m`, `models=ncep_nam_conus,gfs_seamless`, `forecast_days=1`). NAM is marked "Discontinued
+2026-11-01". The answer was **HTTP 200** with **no NAM values** (24 of 24 hours empty) and 24 GFS values. Its first
+300 characters:
+
+```
+{"latitude":34.195126,"longitude":-118.10487,"generationtime_ms":0.04494190216064453,"utc_offset_seconds":0,"timezone":"GMT","timezone_abbreviation":"GMT","elevation":646.0,"hourly_units":{"time":"unixtime","temperature_2m_ncep_nam_conus":"°C","temperature_2m_gfs_seamless":"°C"},"hourly":{"time":[
+```
+
+So a retired model comes back as empty values, not as an error. When HRRR goes, the "HRRR has no forecast hours"
+path above is the one expected to run; the error-answer path stays for other refusals.
+
+**Tests** (`backend/tests/test_weather_source.py`, recorded answers and fake servers, no network): HRRR present (one
+request); HRRR empty (one RRFS request, `ANCHOR_RRFS_USED`); an HTTP 400 naming the model (one GFS-alone retry, then
+RRFS, `ANCHOR_RRFS_AFTER_ERROR`); both empty (`ANCHOR_GFS_ONLY`, anchor `gfs_seamless`); past windows never ask for
+RRFS; a 429 is never retried; a server error does not count as an empty answer. The request counts are asserted.

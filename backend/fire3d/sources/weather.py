@@ -12,19 +12,31 @@ meteorological FROM direction in degrees clockwise from north; wind in m/s.
 
 ``deterministic(points, start_ms, end_ms)`` -> dict
     source            "open-meteo:<anchor token>+<fill token>" (live), "open-meteo:historical-forecast:<anchor token>"
-                      (past), ... (the provider tokens of the registry rows used, in anchor order)
+                      (past), ... (the provider tokens of the registry rows used, in anchor order), e.g.
+                      "open-meteo:gfs_hrrr+ncep_rrfs_conus+gfs_seamless" when RRFS stood in for HRRR
     t_ms              (T,) int64
     temp_c, rh_pct, dewpoint_c, wind_speed_ms, wind_dir_deg, wind_gust_ms, precip_mm    (T, P) float64, gap-free
     hrrr              (T,) bool: hours where the anchor (HRRR, or its 3 km fallback) itself had values at every point
                       (before any filling); the key keeps its old name (sim/weather.npz, bias correction)
-    anchor            registry id of the anchor of the first forecast hour (brief 7; never None): the first 3 km
-                      anchor with data there, else the fill; a window with no forecast hour: the first anchor when it
-                      had any hour, else the fill
+    anchor            registry id of the anchor of the forecast hours (brief 7; never None): HRRR when it has a
+                      value at or after the first forecast hour, else RRFS when it has one, else the GFS fill; a
+                      window with no forecast hour: HRRR when it had any hour, else the fill
     forecast_from_ms  first hour that is forecast rather than (re)analysis; None when the window is all past
     fetched_ms, warnings, era5 (bool: ERA5 filled some hours)
 
 Note: Open-Meteo's ``gfs_seamless`` equals ``gfs_hrrr`` wherever HRRR exists, so filling HRRR's null hours
 (beyond ~48 h of forecast) with it is seamless up to the model change itself.
+
+The anchor fallback (brief 7, PLAN-7 3.2). The request asks for HRRR and the GFS fill together, as before. Then:
+- HRRR empty: when the answer has no HRRR value at or after the first forecast hour, one more request asks for RRFS
+  (3 km, about 84 h) over the forecast part only; RRFS fills the anchor slot where HRRR has no value, GFS the hours
+  after RRFS, blended over ``BLEND_H``; warning ``ANCHOR_RRFS_USED`` (:mod:`fire3d.weather.copy`).
+- Error answer: a date chunk whose combined request gets an HTTP 4xx answer (an error body naming an unknown model,
+  say) is asked again once with the fill model alone, so its hours keep GFS (both segments); for the forecast segment
+  HRRR then counts as empty and RRFS is asked as above (warning ``ANCHOR_RRFS_AFTER_ERROR``).
+- Neither 3 km model has forecast hours: the forecast is GFS alone, warning ``ANCHOR_GFS_ONLY``.
+A 429 / quota refusal stays a refusal (:class:`WeatherQuotaExceeded`, never retried); 5xx and network errors keep
+their behaviour (warning, chunk skipped, stale-if-error cache). Past windows never ask for RRFS (no archive).
 
 ``ensemble(points, start_ms, end_ms, model)`` -> dict, or None when the model has no data for the window
 (Open-Meteo keeps only ~the last 90 days plus the forecast, so every 2025 date returns None); ``model`` is an allowed
@@ -93,15 +105,6 @@ def deterministic_models() -> tuple[str, str]:
     """The Open-Meteo tokens of the primary 3 km anchor and of the fill model (registry rows; HRRR and GFS today)."""
     return registry.provider_model(registry.anchor_ids()[0]), registry.provider_model(registry.fill_id())
 
-
-def anchor_of(t: np.ndarray, anchor_mask: np.ndarray, forecast_from_ms: int | None, anchor_id: str) -> str:
-    """Registry id of the anchor of a deterministic result (never None): ``anchor_id`` when it has every point at the
-    first forecast hour; with no forecast hour, when it had any hour at all; else the fill model."""
-    mask = np.asarray(anchor_mask, bool)
-    if forecast_from_ms is not None:
-        hit = mask[np.asarray(t) == int(forecast_from_ms)]
-        return anchor_id if hit.size and bool(hit[0]) else registry.fill_id()
-    return anchor_id if mask.any() else registry.fill_id()
 
 LIVE_TTL_S = 30 * 60.0
 HISTORICAL_TTL_S = 30 * 86400.0
@@ -708,14 +711,34 @@ class OpenMeteoSource:
         self.last_error: str | None = None      # why the last ensemble() call returned None
 
     # --- deterministic -----------------------------------------------------------------------------------------
+    def _chunk(self, url: str, pts: list[tuple[float, float]], tokens: Sequence[str], d0: str, d1: str,
+               ttl_s: float) -> tuple[list[dict], int]:
+        """One multi-location request for ``tokens`` over the dates ``d0..d1``: (hourly dicts, fetched_ms)."""
+        params = {**_coord_params(pts), "hourly": ",".join(VARS), "models": ",".join(tokens), "wind_speed_unit": "ms",
+                  "timeformat": "unixtime", "start_date": d0, "end_date": d1}
+        resp = om_request(url, params, ttl_s, REQUEST_TIMEOUT_S)
+        return _locations(resp.json(), len(pts)), int(resp.fetched_ms)
+
+    @staticmethod
+    def _place_model(locs: list[dict], token: str, single: bool, t: np.ndarray, dest: dict[str, np.ndarray]) -> None:
+        """Copy one model's series into ``dest``. Open-Meteo suffixes the keys with the model token when several
+        models are asked for and leaves them bare for a single model."""
+        for p, hourly in enumerate(locs):
+            for om, f in VARS.items():
+                if not _place(hourly, f"{om}_{token}", t, dest[f], p) and single:
+                    _place(hourly, om, t, dest[f], p)
+
     def deterministic(self, points: Sequence[tuple[float, float]], start_ms: int, end_ms: int) -> dict:
-        """Hourly series at ``points`` for [start_ms, end_ms] (see the module docstring for the shape)."""
+        """Hourly series at ``points`` for [start_ms, end_ms] (see the module docstring for the shape and the anchor
+        fallback)."""
+        from ..weather import copy as wcopy
+
         pts = _norm_points(points)
         t = hourly_axis(start_ms, end_ms)
         T, P = len(t), len(pts)
         now = now_ms()
         warnings: list[str] = []
-        hrrr, gfs = _empty(T, P), _empty(T, P)
+        hrrr, gfs = _empty(T, P), _empty(T, P)     # the anchor slot (HRRR, then RRFS where HRRR lacks) and the fill
         endpoints: list[str] = []
         fetched: list[int] = []
         live_floor = floor_hour_ms(now) - FORECAST_PAST_DAYS * DAY_MS
@@ -724,17 +747,30 @@ class OpenMeteoSource:
             segments.append(("historical-forecast", int(t[0]), int(min(t[-1], live_floor - HOUR_MS))))
         if t[-1] >= live_floor:
             segments.append(("forecast", int(max(t[0], live_floor)), int(t[-1])))
-        hourly_list = ",".join(VARS)
+        anchor_id, fill_id = registry.anchor_ids()[0], registry.fill_id()
         tokens = deterministic_models()          # (anchor, fill) Open-Meteo tokens from the registry
+        error_forecast = False                   # a forecast chunk got a 4xx answer to the combined request
         for kind, a, b in segments:
             url = HISTORICAL_URL if kind == "historical-forecast" else FORECAST_URL
             for d0, d1 in date_chunks(a, b):
                 archived = kind == "historical-forecast" and now - (iso_to_ms(d1) + DAY_MS) > 7 * DAY_MS
-                params = {**_coord_params(pts), "hourly": hourly_list, "models": ",".join(tokens),
-                          "wind_speed_unit": "ms", "timeformat": "unixtime", "start_date": d0, "end_date": d1}
+                ttl = HISTORICAL_TTL_S if archived else LIVE_TTL_S
+                asked: tuple[str, ...] = tokens
                 try:
-                    resp = om_request(url, params, HISTORICAL_TTL_S if archived else LIVE_TTL_S, REQUEST_TIMEOUT_S)
-                    locs = _locations(resp.json(), P)
+                    try:
+                        locs, fms = self._chunk(url, pts, tokens, d0, d1, ttl)
+                    except http.HttpError as e:
+                        if e.status is None or not 400 <= e.status < 500:
+                            raise
+                        # an error answer (F11): ask once more for the fill model alone, so these hours keep GFS
+                        msg = getattr(e, "message", str(e))
+                        warnings.append(f"open-meteo {kind} {d0}..{d1}: the combined request failed ({msg[:160]}); "
+                                        f"asked for {registry.label(fill_id)} alone")
+                        log.warning("weather: %s %s..%s combined request failed: %s", kind, d0, d1, msg[:200])
+                        if kind == "forecast":
+                            error_forecast = True
+                        asked = (tokens[1],)
+                        locs, fms = self._chunk(url, pts, asked, d0, d1, ttl)
                 except WeatherQuotaExceeded:
                     raise                     # refused HRRR: fail, never fill silently with ERA5 (CONTRACT 14.12.2)
                 except (http.HttpError, WeatherError, ValueError) as e:
@@ -742,17 +778,61 @@ class OpenMeteoSource:
                     warnings.append(f"open-meteo {kind} {d0}..{d1} failed ({msg[:160]})")
                     log.warning("weather: %s %s..%s failed: %s", kind, d0, d1, msg[:200])
                     continue
-                for p, hourly in enumerate(locs):
-                    for om, f in VARS.items():
-                        _place(hourly, f"{om}_{tokens[0]}", t, hrrr[f], p)
-                        _place(hourly, f"{om}_{tokens[1]}", t, gfs[f], p)
+                if len(asked) == 2:
+                    self._place_model(locs, tokens[0], False, t, hrrr)
+                    self._place_model(locs, tokens[1], False, t, gfs)
+                else:
+                    self._place_model(locs, tokens[1], True, t, gfs)
                 endpoints.append(kind)
-                fetched.append(resp.fetched_ms)
+                fetched.append(fms)
+        ff = floor_hour_ms(now) + HOUR_MS
+        forecast_from = int(max(ff, t[0])) if t[-1] >= ff else None
+        future = t >= forecast_from if forecast_from is not None else np.zeros(T, dtype=bool)
+        had_hrrr = bool(np.isfinite(hrrr["temp_c"]).any())
+        hrrr_future = bool(np.isfinite(hrrr["temp_c"][future]).any())
+        rrfs_ids = registry.anchor_ids()[1:]
+        rrfs_used = False
+        answered = "forecast" in endpoints or error_forecast    # a 5xx / network failure is not an empty answer
+        if forecast_from is not None and answered and rrfs_ids and (error_forecast or not hrrr_future):
+            # HRRR has no forecast hour (or its request failed): one request for RRFS over the forecast part only
+            rrfs_id = rrfs_ids[0]
+            rtok = registry.provider_model(rrfs_id)
+            rrfs = _empty(T, P)
+            for d0, d1 in date_chunks(forecast_from, int(t[-1])):
+                try:
+                    locs, fms = self._chunk(FORECAST_URL, pts, (rtok,), d0, d1, LIVE_TTL_S)
+                except WeatherQuotaExceeded:
+                    raise
+                except (http.HttpError, WeatherError, ValueError) as e:
+                    msg = getattr(e, "message", str(e))
+                    warnings.append(f"open-meteo {registry.label(rrfs_id)} {d0}..{d1} failed ({msg[:160]})")
+                    log.warning("weather: RRFS %s..%s failed: %s", d0, d1, msg[:200])
+                    continue
+                self._place_model(locs, rtok, True, t, rrfs)
+                fetched.append(fms)
+            gap = ~np.isfinite(hrrr["temp_c"])
+            rrfs_used = bool((gap & np.isfinite(rrfs["temp_c"]))[future].any())
+            if rrfs_used:
+                for f in FIELDS:
+                    hrrr[f] = np.where(np.isfinite(hrrr[f]), hrrr[f], rrfs[f])
+        if forecast_from is None:
+            anchor = anchor_id if had_hrrr else fill_id
+        elif hrrr_future and not error_forecast:
+            anchor = anchor_id
+        elif rrfs_used:
+            anchor = rrfs_ids[0]
+            warnings.append(wcopy.ANCHOR_RRFS_AFTER_ERROR if error_forecast else wcopy.ANCHOR_RRFS_USED)
+        else:
+            anchor = fill_id
+            if np.isfinite(gfs["temp_c"][future]).any():
+                warnings.append(wcopy.ANCHOR_GFS_ONLY)
         hrrr_mask = complete_hours(hrrr)
         merged = merge_fields(hrrr, gfs, self.blend_h)
         used: list[str] = []
-        if np.isfinite(hrrr["temp_c"]).any():
+        if had_hrrr:
             used.append(tokens[0])
+        if rrfs_used:
+            used.append(registry.provider_model(rrfs_ids[0]))
         if (~np.isfinite(hrrr["temp_c"]) & np.isfinite(gfs["temp_c"])).any():
             used.append(tokens[1])
             n_fill = int((~hrrr_mask & complete_hours(gfs)).sum())
@@ -766,6 +846,7 @@ class OpenMeteoSource:
                 raise WeatherError(f"HRRR and GFS are missing for {past.size} past hour(s); ERA5 filling is not allowed "
                                    "(--require-hrrr)")
             if past.size:
+                hourly_list = ",".join(VARS)
                 era = _empty(T, P)
                 got = False
                 for d0, d1 in date_chunks(int(past.min()), int(past.max())):
@@ -803,9 +884,6 @@ class OpenMeteoSource:
             kinds = [k for k in ("historical-forecast", "forecast") if k in endpoints]
             prefix = "open-meteo:" + ("" if kinds == ["forecast"] else "+".join(kinds) + ":")
             source = prefix + "+".join(used)
-        ff = floor_hour_ms(now) + HOUR_MS
-        forecast_from = int(max(ff, t[0])) if t[-1] >= ff else None
-        anchor = anchor_of(t, hrrr_mask, forecast_from, registry.anchor_ids()[0])
         out: dict[str, Any] = {"source": source, "t_ms": t}
         out.update({f: final[f] for f in FIELDS})
         out.update({"hrrr": hrrr_mask, "anchor": anchor, "forecast_from_ms": forecast_from,

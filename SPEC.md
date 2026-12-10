@@ -944,6 +944,21 @@ def weather_points(grid: Grid) -> list[tuple[lat, lon]]          # 4×4 cell cen
 ### 8.4 Weather and fuel moisture
 - **Points:** the 4×4 `weather_points(grid)`.
 - **Live:** HRRR (`past_days=3`) filled with `gfs_seamless`.
+- **Anchor fallback** (brief 7, `OpenMeteoSource.deterministic`; model ids and tokens from
+  `backend/fire3d/weather/registry.py`):
+  - the request asks `models=gfs_hrrr,gfs_seamless` as before;
+  - **HRRR empty** (no HRRR value at or after the first forecast hour while the window reaches the future): one more
+    request asks `models=ncep_rrfs_conus` for the forecast part only. RRFS fills the anchor slot where HRRR has no
+    value; GFS fills the hours after RRFS's 84 h, blended over 6 h. Warning `ANCHOR_RRFS_USED`;
+  - **error answer** (a 4xx to the combined request, e.g. an error body naming an unknown model): that date chunk is
+    asked once more with `models=gfs_seamless` alone (both the historical-forecast and the forecast host); for the
+    forecast host HRRR then counts as empty and RRFS is asked as above. Warning `ANCHOR_RRFS_AFTER_ERROR`;
+  - **both empty:** GFS alone, warning `ANCHOR_GFS_ONLY`, anchor `gfs_seamless`;
+  - a 429 / quota refusal is never retried (`WeatherQuotaExceeded`); a 5xx or network error keeps its behaviour
+    (warning, chunk skipped, stale-if-error cache) and does not count as an empty answer;
+  - the result's `source` lists the tokens used (`open-meteo:gfs_hrrr+ncep_rrfs_conus+gfs_seamless`), its `anchor` is
+    a registry id (never null), and its `hrrr` mask now means "the anchor had data this hour" (the key keeps its
+    name); past windows never ask RRFS. Single-model answers carry bare variable keys, multi-model ones suffixed keys.
 - **Historical:** historical-forecast HRRR over [start − 72 h, end + 72 h], falling back to the ERA5 archive.
   Chunk long ranges.
 - **Fire-local time:** month-dependent values (live fuel moisture rows) use the month in the fire's zone
@@ -993,8 +1008,11 @@ def weather_points(grid: Grid) -> list[tuple[lat, lon]]          # 4×4 cell cen
 - **FFWI:** Fosberg, using EMC (%) and wind (mph).
 - `at_fire` = weather interpolated at the ignition/centroid.
 - **Ensembles** (`member_weathers`):
-  - **gfs025 / ecmwf_ifs025** (live): fetch the members at the 16 points. Bias-correct to HRRR while HRRR exists:
-    `x_i = x_hrrr + (x_i − mean_ens)` in u/v/T/RH space, blending to raw members over 6 h after HRRR ends.
+  - **a registry ensemble** (`gfs025`, `ecmwf_ifs025`, `ecmwf_aifs025`; live): fetch the members at the 16 points
+    (`models=` the row's token; the member count is the row's). Bias-correct to the anchor (HRRR, or RRFS when it
+    stood in) while it exists: `x_i = x_anchor + (x_i − mean_ens)` in u/v/T/RH space, blending to raw members over
+    6 h after it ends. Each member's `MemberWeather.driver` is the registry id; the run's `weather.drivers` lists the
+    row (`ForecastDriver`), `weather.anchor` / `anchor_label` the anchor.
   - **perturbed** (historical, or a fallback): 31 members around the deterministic series. Perturbations are AR(1)
     with τ = 8 h:
     - wind speed × lognormal (σ = 0.25)

@@ -2,18 +2,25 @@
 
 from __future__ import annotations
 
+import json
+import shutil
 from datetime import date, datetime, timezone
+from pathlib import Path
 
 import httpx
 import numpy as np
 import pytest
 
 import fire3d.http as fhttp
+from fire3d import config as f3config
 from fire3d.sources import weather as W
 from fire3d.timeutil import DAY_MS, HOUR_MS, floor_hour_ms, iso_to_ms
 
 NOW = iso_to_ms("2026-10-16T12:30:00Z")
 HRRR_FORECAST_H = 44                       # the mock's HRRR stops 44 h after the current hour
+RRFS_FORECAST_H = 84                       # the mock's RRFS stops 84 h after the current hour
+RRFS_TEMP_OFFSET = 0.5                     # the mock's RRFS temperature is truth + 0.5 °C (to tell it apart)
+QUOTA_BODY = {"error": True, "reason": "Daily API request limit exceeded. Please try again tomorrow."}
 
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -144,11 +151,22 @@ def truth(var: str, lat: float, lon: float, ts: np.ndarray) -> np.ndarray:
 class FakeOpenMeteo:
     """httpx handler answering forecast / historical-forecast / archive / ensemble requests with :func:`truth`."""
 
-    def __init__(self, fail: frozenset[str] = frozenset(), hrrr_hole: tuple[int, int] | None = None, gfs_bias_everywhere: bool = False):
+    def __init__(self, fail: frozenset[str] = frozenset(), hrrr_hole: tuple[int, int] | None = None, gfs_bias_everywhere: bool = False,
+                 *, hrrr_forecast_h: int = HRRR_FORECAST_H, rrfs_empty: bool = False,
+                 reject_models: frozenset[str] = frozenset(), quota: frozenset[str] = frozenset(),
+                 quota_models: frozenset[str] = frozenset()):
         self.fail = set(fail)
         self.hrrr_hole = hrrr_hole              # (start_ms, end_ms) with HRRR null at point 0 (historical)
         self.gfs_bias_everywhere = gfs_bias_everywhere   # seamless = pure GFS (+1 °C) even where HRRR exists
+        self.hrrr_forecast_h = hrrr_forecast_h  # HRRR null from this many hours after the current hour (1: empty)
+        self.rrfs_empty = rrfs_empty            # RRFS answers with nulls only
+        self.reject_models = set(reject_models)  # a request naming one of these models gets a 400 error body
+        self.quota = set(quota)                 # request kinds answered with a daily-limit 429
+        self.quota_models = set(quota_models)   # requests naming one of these models get a daily-limit 429
         self.calls: list[tuple[str, dict]] = []
+
+    def models_of(self, i: int) -> str:
+        return self.calls[i][1].get("models", "")
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         host = request.url.host
@@ -156,8 +174,13 @@ class FakeOpenMeteo:
                 "archive-api.open-meteo.com": "archive", "ensemble-api.open-meteo.com": "ensemble"}[host]
         q = dict(request.url.params)
         self.calls.append((kind, q))
+        if kind in self.quota or self.quota_models & set(q.get("models", "").split(",")):
+            return httpx.Response(429, json=QUOTA_BODY)
         if kind in self.fail:
             return httpx.Response(400, json={"error": True, "reason": "test failure"})
+        bad = sorted(self.reject_models & set(q.get("models", "").split(",")))
+        if bad:   # Open-Meteo names the model it cannot serve in an error body
+            return httpx.Response(400, json={"error": True, "reason": f"Invalid model '{bad[0]}'"})
         lats = [float(v) for v in q["latitude"].split(",")]
         lons = [float(v) for v in q["longitude"].split(",")]
         d0, d1 = date.fromisoformat(q["start_date"]), date.fromisoformat(q["end_date"])
@@ -182,14 +205,21 @@ class FakeOpenMeteo:
                 else:
                     hrrr = base.astype(object)
                     if kind == "forecast":
-                        hrrr[ts * 1000 >= floor_hour_ms(NOW) + HRRR_FORECAST_H * HOUR_MS] = None
+                        hrrr[ts * 1000 >= floor_hour_ms(NOW) + self.hrrr_forecast_h * HOUR_MS] = None
                     if self.hrrr_hole and p == 0:
                         hrrr[(ts * 1000 >= self.hrrr_hole[0]) & (ts * 1000 < self.hrrr_hole[1])] = None
                     bias = 1.0 if var == "temperature_2m" else 0.0
                     # like Open-Meteo, gfs_seamless equals gfs_hrrr wherever HRRR exists (unless gfs_bias_everywhere)
                     seamless = base + bias if self.gfs_bias_everywhere else np.where(hrrr == None, base + bias, base)  # noqa: E711
-                    hourly[f"{var}_gfs_hrrr"] = [None if x is None else float(x) for x in hrrr]
-                    hourly[f"{var}_gfs_seamless"] = [float(x) for x in seamless]
+                    rrfs = (base + (RRFS_TEMP_OFFSET if var == "temperature_2m" else 0.0)).astype(object)
+                    rrfs[ts * 1000 >= floor_hour_ms(NOW) + RRFS_FORECAST_H * HOUR_MS] = None
+                    if self.rrfs_empty:
+                        rrfs[:] = None
+                    series = {"gfs_hrrr": hrrr, "gfs_seamless": seamless.astype(object), "ncep_rrfs_conus": rrfs}
+                    for model in models:
+                        # several models: keys suffixed with the model; one model: bare keys (as Open-Meteo answers)
+                        key = f"{var}_{model}" if len(models) > 1 else var
+                        hourly[key] = [None if x is None else float(x) for x in series[model]]
             locs.append({"latitude": la, "longitude": lo, "hourly": hourly})
         return httpx.Response(200, json=locs if len(locs) > 1 else locs[0])
 
@@ -221,7 +251,7 @@ def test_deterministic_live_window(fake_om: FakeOpenMeteo) -> None:
     assert q["timeformat"] == "unixtime" and q["wind_speed_unit"] == "ms"
     hrrr_end = floor_hour_ms(NOW) + HRRR_FORECAST_H * HOUR_MS
     assert np.array_equal(r["hrrr"], t < hrrr_end)
-    assert r["source"] == "open-meteo:gfs_hrrr+gfs_seamless"
+    assert r["source"] == "open-meteo:gfs_hrrr+gfs_seamless" and r["anchor"] == "hrrr"
     assert r["forecast_from_ms"] == floor_hour_ms(NOW) + HOUR_MS
     for f, var in (("rh_pct", "relative_humidity_2m"), ("wind_speed_ms", "wind_speed_10m"), ("wind_dir_deg", "wind_direction_10m")):
         assert np.allclose(r[f], expected(var, t), atol=1e-6), f
@@ -262,8 +292,10 @@ def test_deterministic_falls_back_to_era5(tmp_data_dir, monkeypatch: pytest.Monk
     monkeypatch.setattr(W, "now_ms", lambda: NOW)
     a, b = iso_to_ms("2025-01-05T00:00:00Z"), iso_to_ms("2025-01-12T00:00:00Z")
     r = W.OpenMeteoSource().deterministic(POINTS, a, b)
-    assert [c[0] for c in fake.calls] == ["historical", "archive"]
-    assert r["source"] == "open-meteo:archive:era5" and r["era5"] is True
+    # a 4xx answer to the combined request is asked once more for GFS alone (brief 7, F11), then ERA5
+    assert [c[0] for c in fake.calls] == ["historical", "historical", "archive"]
+    assert fake.models_of(0) == "gfs_hrrr,gfs_seamless" and fake.models_of(1) == "gfs_seamless"
+    assert r["source"] == "open-meteo:archive:era5" and r["era5"] is True and r["anchor"] == "gfs_seamless"
     assert not r["hrrr"].any()
     assert np.allclose(r["temp_c"], expected("temperature_2m", r["t_ms"]) + 0.5)
     assert any("failed" in w for w in r["warnings"]) and any("ERA5" in w for w in r["warnings"])
@@ -326,3 +358,207 @@ def test_protocol_and_points_validation() -> None:
     with pytest.raises(ValueError):
         src.deterministic([(95.0, 0.0)], NOW, NOW + HOUR_MS)
     assert W.CHUNK_DAYS <= 31
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# Brief 7: the anchor fallback HRRR -> RRFS -> GFS (PLAN-7 3.2, F11); request counts are asserted
+# ----------------------------------------------------------------------------------------------------------------
+from fire3d.weather import copy as wcopy  # noqa: E402
+
+LIVE_A, LIVE_B = NOW - 2 * DAY_MS, NOW + 96 * HOUR_MS          # a live window inside the forecast host's past days
+ANCHOR_TEXTS = set(wcopy.ANCHOR_WARNINGS)
+
+
+def _run(fake: FakeOpenMeteo, monkeypatch: pytest.MonkeyPatch, a: int = LIVE_A, b: int = LIVE_B) -> dict:
+    """One deterministic() call against ``fake`` with an empty HTTP cache (so every request reaches the fake)."""
+    shutil.rmtree(Path(f3config.CACHE_DIR) / "http", ignore_errors=True)
+    monkeypatch.setattr(fhttp, "_transport", httpx.MockTransport(fake))
+    monkeypatch.setattr(W, "now_ms", lambda: NOW)
+    W.clear_host_blocks()
+    try:
+        return W.OpenMeteoSource().deterministic(POINTS, a, b)
+    finally:
+        W.clear_host_blocks()
+
+
+def _rrfs_calls(fake: FakeOpenMeteo) -> list[dict]:
+    return [q for _, q in fake.calls if q.get("models") == "ncep_rrfs_conus"]
+
+
+def test_anchor_hrrr_present_asks_once(tmp_data_dir, monkeypatch) -> None:
+    fake = FakeOpenMeteo()
+    r = _run(fake, monkeypatch)
+    assert len(fake.calls) == 1 and fake.models_of(0) == "gfs_hrrr,gfs_seamless" and not _rrfs_calls(fake)
+    assert r["anchor"] == "hrrr" and r["source"] == "open-meteo:gfs_hrrr+gfs_seamless"
+    assert not ANCHOR_TEXTS & set(r["warnings"])
+
+
+def test_anchor_rrfs_when_hrrr_is_empty(tmp_data_dir, monkeypatch) -> None:
+    fake = FakeOpenMeteo(hrrr_forecast_h=1)                     # HRRR: past hours only, no forecast hour
+    r = _run(fake, monkeypatch)
+    ff = floor_hour_ms(NOW) + HOUR_MS
+    assert r["forecast_from_ms"] == ff
+    assert len(fake.calls) == 2 and fake.models_of(0) == "gfs_hrrr,gfs_seamless"
+    rq = _rrfs_calls(fake)
+    assert len(rq) == 1 and rq[0]["start_date"] == W.ms_to_iso(ff)[:10]      # the forecast part only
+    assert fake.calls[1][0] == "forecast"
+    assert r["anchor"] == "rrfs_conus" and r["source"] == "open-meteo:gfs_hrrr+ncep_rrfs_conus+gfs_seamless"
+    assert wcopy.ANCHOR_RRFS_USED in r["warnings"] and wcopy.ANCHOR_GFS_ONLY not in r["warnings"]
+    t = r["t_ms"]
+    temp = expected("temperature_2m", t)
+    past = t < ff
+    rrfs_h = (t >= ff) & (t < floor_hour_ms(NOW) + RRFS_FORECAST_H * HOUR_MS)
+    late = t >= floor_hour_ms(NOW) + (RRFS_FORECAST_H + 6) * HOUR_MS
+    assert np.allclose(r["temp_c"][past], temp[past])                         # HRRR keeps its hours
+    assert np.allclose(r["temp_c"][rrfs_h], temp[rrfs_h] + RRFS_TEMP_OFFSET)  # RRFS fills the anchor slot
+    assert np.allclose(r["temp_c"][late], temp[late] + 1.0)                   # GFS after RRFS's 84 h (blended)
+    assert np.array_equal(r["hrrr"], t < floor_hour_ms(NOW) + RRFS_FORECAST_H * HOUR_MS)   # "the anchor had data"
+
+
+def test_anchor_error_answer_retries_gfs_then_rrfs(tmp_data_dir, monkeypatch) -> None:
+    fake = FakeOpenMeteo(reject_models=frozenset({"gfs_hrrr"}))         # a 400 error body naming the model
+    r = _run(fake, monkeypatch)
+    assert [fake.models_of(i) for i in range(len(fake.calls))] == ["gfs_hrrr,gfs_seamless", "gfs_seamless", "ncep_rrfs_conus"]
+    assert r["anchor"] == "rrfs_conus" and r["source"] == "open-meteo:ncep_rrfs_conus+gfs_seamless"
+    assert wcopy.ANCHOR_RRFS_AFTER_ERROR in r["warnings"] and wcopy.ANCHOR_RRFS_USED not in r["warnings"]
+    assert any("Invalid model 'gfs_hrrr'" in w for w in r["warnings"])
+    t = r["t_ms"]
+    rrfs_h = (t >= floor_hour_ms(NOW) - 12 * HOUR_MS) & (t < floor_hour_ms(NOW) + RRFS_FORECAST_H * HOUR_MS)
+    assert np.allclose(r["temp_c"][rrfs_h], expected("temperature_2m", t)[rrfs_h] + RRFS_TEMP_OFFSET)
+    early = t < floor_hour_ms(NOW) - 30 * HOUR_MS                        # before the RRFS request's first day
+    # the GFS-alone retry keeps these hours (the mock's seamless series, like Open-Meteo's, is HRRR where it exists)
+    assert np.allclose(r["temp_c"][early], expected("temperature_2m", t)[early])
+    assert np.all(np.isfinite(r["temp_c"]))
+
+
+def test_anchor_gfs_only_when_both_are_empty(tmp_data_dir, monkeypatch) -> None:
+    fake = FakeOpenMeteo(hrrr_forecast_h=1, rrfs_empty=True)
+    r = _run(fake, monkeypatch)
+    assert len(fake.calls) == 2 and len(_rrfs_calls(fake)) == 1
+    assert r["anchor"] == "gfs_seamless" and r["source"] == "open-meteo:gfs_hrrr+gfs_seamless"
+    assert wcopy.ANCHOR_GFS_ONLY in r["warnings"] and not {wcopy.ANCHOR_RRFS_USED, wcopy.ANCHOR_RRFS_AFTER_ERROR} & set(r["warnings"])
+    t = r["t_ms"]
+    late = t >= floor_hour_ms(NOW) + 7 * HOUR_MS
+    assert np.allclose(r["temp_c"][late], expected("temperature_2m", t)[late] + 1.0)
+    assert not r["hrrr"][t > floor_hour_ms(NOW)].any()
+    # the error answer with an empty RRFS: three requests, GFS alone
+    fake2 = FakeOpenMeteo(reject_models=frozenset({"gfs_hrrr"}), rrfs_empty=True)
+    r2 = _run(fake2, monkeypatch)
+    assert len(fake2.calls) == 3 and r2["anchor"] == "gfs_seamless" and r2["source"] == "open-meteo:gfs_seamless"
+    assert wcopy.ANCHOR_GFS_ONLY in r2["warnings"] and not r2["hrrr"].any()
+
+
+def test_past_windows_never_ask_for_rrfs(tmp_data_dir, monkeypatch) -> None:
+    # a past window on the forecast host (within its past days), HRRR present
+    fake = FakeOpenMeteo(hrrr_forecast_h=1)
+    r = _run(fake, monkeypatch, NOW - 5 * DAY_MS, NOW - 2 * DAY_MS)
+    assert len(fake.calls) == 1 and not _rrfs_calls(fake)
+    assert r["forecast_from_ms"] is None and r["anchor"] == "hrrr" and not ANCHOR_TEXTS & set(r["warnings"])
+    # an archived window whose combined request is refused: GFS alone, never RRFS; anchor is the fill
+    fake2 = FakeOpenMeteo(reject_models=frozenset({"gfs_hrrr"}))
+    a, b = iso_to_ms("2025-01-05T00:00:00Z"), iso_to_ms("2025-01-12T00:00:00Z")
+    r2 = _run(fake2, monkeypatch, a, b)
+    assert [c[0] for c in fake2.calls] == ["historical", "historical"] and not _rrfs_calls(fake2)
+    assert fake2.models_of(1) == "gfs_seamless"
+    assert r2["anchor"] == "gfs_seamless" and r2["source"] == "open-meteo:historical-forecast:gfs_seamless"
+    assert any("filled with GFS" in w for w in r2["warnings"]) and not ANCHOR_TEXTS & set(r2["warnings"])
+    assert np.allclose(r2["temp_c"], expected("temperature_2m", r2["t_ms"]))     # the mock's seamless series
+    # an archived window with HRRR: anchor HRRR, one request
+    fake3 = FakeOpenMeteo()
+    assert _run(fake3, monkeypatch, a, b)["anchor"] == "hrrr" and len(fake3.calls) == 1
+
+
+def test_quota_refusals_are_never_retried(tmp_data_dir, monkeypatch) -> None:
+    fake = FakeOpenMeteo(quota=frozenset({"forecast"}))
+    with pytest.raises(W.WeatherQuotaExceeded):
+        _run(fake, monkeypatch)
+    assert len(fake.calls) == 1                                       # no GFS-alone retry, no RRFS
+    # HRRR empty and the RRFS request refused: a refusal too, after exactly two requests
+    fake2 = FakeOpenMeteo(hrrr_forecast_h=1, quota_models=frozenset({"ncep_rrfs_conus"}))
+    with pytest.raises(W.WeatherQuotaExceeded):
+        _run(fake2, monkeypatch)
+    assert len(fake2.calls) == 2 and len(_rrfs_calls(fake2)) == 1
+
+
+def test_server_errors_are_not_an_empty_hrrr(tmp_data_dir, monkeypatch, no_backoff) -> None:
+    """A 5xx keeps today's behaviour (chunk skipped after http's retries); it does not trigger the RRFS request."""
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(dict(request.url.params).get("models", ""))
+        return httpx.Response(503, text="down")
+
+    monkeypatch.setattr(fhttp, "_transport", httpx.MockTransport(handler))
+    monkeypatch.setattr(W, "now_ms", lambda: NOW)
+    monkeypatch.setattr(fhttp.time, "sleep", lambda s: None)
+    with pytest.raises(W.WeatherError):
+        W.OpenMeteoSource().deterministic(POINTS, LIVE_A, LIVE_B)
+    assert calls and set(calls) == {"gfs_hrrr,gfs_seamless"}           # retried by fire3d.http, never RRFS
+
+
+# --- the recorded answer of 2026-12-10 (docs/redesign/audit-7/samples; HRRR 85 h, RRFS 115 h, GFS 120 h) ----------
+SAMPLE = Path(__file__).parent / "data" / "weather7" / "open-meteo-hrrr-rrfs-2026-12-10.json"
+SAMPLE_NOW = iso_to_ms("2026-12-10T16:08:00Z")       # when it was asked: HRRR reached 45 h ahead, RRFS 75 h
+
+
+class RecordedOpenMeteo:
+    """Serves the recorded one-point answer: the combined request gets HRRR + GFS (HRRR's forecast hours blanked
+    with ``hrrr_empty``), a single-model request gets that model's columns with bare keys."""
+
+    def __init__(self, hrrr_empty: bool = False):
+        self.doc = json.loads(SAMPLE.read_text())
+        self.hrrr_empty = hrrr_empty
+        self.calls: list[str] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        q = dict(request.url.params)
+        models = q["models"].split(",")
+        self.calls.append(q["models"])
+        h = self.doc["hourly"]
+        out: dict = {"time": h["time"]}
+        cut = floor_hour_ms(SAMPLE_NOW) + HOUR_MS
+        for var in q["hourly"].split(","):
+            for m in models:
+                vals = list(h[f"{var}_{m}"])
+                if m == "gfs_hrrr" and self.hrrr_empty:
+                    vals = [None if t * 1000 >= cut else v for t, v in zip(h["time"], vals)]
+                out[var if len(models) == 1 else f"{var}_{m}"] = vals
+        return httpx.Response(200, json={k: v for k, v in self.doc.items() if k != "hourly"} | {"hourly": out})
+
+
+def _sample_run(monkeypatch, fake: RecordedOpenMeteo) -> dict:
+    monkeypatch.setattr(fhttp, "_transport", httpx.MockTransport(fake))
+    monkeypatch.setattr(W, "now_ms", lambda: SAMPLE_NOW)
+    point = [(fake.doc["latitude"], fake.doc["longitude"])]
+    return W.OpenMeteoSource().deterministic(point, SAMPLE_NOW - 36 * HOUR_MS, SAMPLE_NOW + 72 * HOUR_MS)
+
+
+def _sample_series(doc: dict, model: str, t: np.ndarray) -> np.ndarray:
+    h = doc["hourly"]
+    by_t = {int(tt) * 1000: v for tt, v in zip(h["time"], h[f"temperature_2m_{model}"])}
+    return np.array([np.nan if by_t.get(int(x)) is None else by_t[int(x)] for x in t], dtype=float)
+
+
+def test_recorded_answer_keeps_hrrr(tmp_data_dir, monkeypatch) -> None:
+    fake = RecordedOpenMeteo()
+    r = _sample_run(monkeypatch, fake)
+    assert fake.calls == ["gfs_hrrr,gfs_seamless"] and r["anchor"] == "hrrr"
+    t = r["t_ms"]
+    hrrr = _sample_series(fake.doc, "gfs_hrrr", t)
+    have = np.isfinite(hrrr)
+    assert have.sum() > 60 and np.allclose(r["temp_c"][have, 0], hrrr[have])
+    assert np.array_equal(r["hrrr"], have)
+
+
+def test_recorded_answer_with_hrrr_blanked_uses_rrfs(tmp_data_dir, monkeypatch) -> None:
+    fake = RecordedOpenMeteo(hrrr_empty=True)
+    r = _sample_run(monkeypatch, fake)
+    assert fake.calls == ["gfs_hrrr,gfs_seamless", "ncep_rrfs_conus"]
+    assert r["anchor"] == "rrfs_conus" and wcopy.ANCHOR_RRFS_USED in r["warnings"]
+    t = r["t_ms"]
+    rrfs = _sample_series(fake.doc, "ncep_rrfs_conus", t)
+    fut = t >= r["forecast_from_ms"]
+    assert np.all(np.isfinite(rrfs[fut]))                        # RRFS reaches the whole 72 h window here
+    assert np.allclose(r["temp_c"][fut, 0], rrfs[fut]) and r["hrrr"][fut].all()
+    past = ~fut
+    assert np.allclose(r["temp_c"][past, 0], _sample_series(fake.doc, "gfs_hrrr", t)[past])
