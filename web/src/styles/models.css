@@ -82,3 +82,463 @@
 .mdl-credit a:focus-visible {
   text-decoration: underline;
 }
+
+/* ------------------------------------------------------------------------------------- the block (both workspaces) */
+.mdl-section {
+  container-type: inline-size;
+  container-name: mdl;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: var(--m-fs-sm, 12px);
+  color: var(--m-text-body, var(--text-body, #e6e6e6));
+}
+.mdl-section.is-command {
+  margin: 0;
+  padding: 4px 14px 10px;
+}
+.mdl-box {
+  border: 1px solid var(--m-border, var(--hairline, rgba(200, 200, 200, 0.16)));
+  border-radius: var(--m-radius-sm, var(--radius-sm, 8px));
+  background: var(--surface-1, rgba(255, 255, 255, 0.025));
+  min-width: 0;
+}
+.mdl-sub,
+.mdl-note {
+  margin: 6px 0 0;
+  line-height: 1.45;
+  color: var(--m-text-2, var(--text-2, #cfcfcf));
+}
+.mdl-note {
+  font-size: var(--m-fs-xs, 11px);
+  color: var(--m-text-3, var(--text-3, #9a9a9a));
+}
+.mdl-h4 {
+  margin: 10px 0 0;
+  font-size: var(--m-fs-sm, 12px);
+  font-weight: 600;
+  color: var(--m-text, var(--text, #f0f0f0));
+}
+.mdl-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--m-text-2, var(--text-2, #cfcfcf));
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.mdl-link-btn:hover {
+  color: var(--m-text, var(--text, #f0f0f0));
+}
+.mdl-link-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--m-focus-ring, 0 0 0 2px #d0d0d0);
+  border-radius: 3px;
+}
+.mdl-link-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.mdl-state {
+  margin: 8px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  line-height: 1.45;
+  color: var(--m-text-2, var(--text-2, #cfcfcf));
+}
+.mdl-state p {
+  margin: 0;
+  flex-basis: 100%;
+}
+
+/* ------------------------------------------------------------------------------------- the disclosure */
+.mdl-disclosure-h {
+  margin: 0;
+  font: inherit;
+}
+.mdl-disclosure {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mdl-disclosure:hover {
+  background: var(--surface-2, rgba(255, 255, 255, 0.05));
+}
+.mdl-disclosure:focus-visible {
+  outline: none;
+  box-shadow: var(--m-focus-ring, 0 0 0 2px #d0d0d0);
+}
+.mdl-chev {
+  flex: none;
+  margin-top: 2px;
+  color: var(--m-text-3, var(--text-3, #9a9a9a));
+  transform: rotate(-90deg);
+}
+.mdl-compare.is-open .mdl-chev {
+  transform: none;
+}
+.mdl-disclosure-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.mdl-disclosure-title {
+  font-size: var(--m-fs-md, 13px);
+  font-weight: 600;
+  color: var(--m-text, var(--text, #f0f0f0));
+}
+.mdl-disclosure-tag {
+  font-size: var(--m-fs-xs, 11px);
+  color: var(--m-text-3, var(--text-3, #9a9a9a));
+}
+.mdl-disclosure-tag::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 0;
+  margin-right: 5px;
+  border-top: 1px dashed var(--m-forecast, #f5c060);
+  vertical-align: 3px;
+}
+.mdl-compare-body {
+  padding: 0 10px 10px;
+}
+.mdl-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-top: 8px;
+}
+.mdl-vars {
+  flex: 0 1 360px;
+}
+
+/* ------------------------------------------------------------------------------------- the chart */
+.mdl-chart {
+  position: relative;
+  margin-top: 6px;
+  min-width: 0;
+}
+.mdl-chart svg {
+  display: block;
+  touch-action: pan-y;
+  overflow: visible;
+}
+.mdl-chart .ax text {
+  font-family: var(--m-font-mono, var(--font-mono, monospace));
+  font-size: 9.5px;
+  fill: var(--m-text-3, var(--text-3, #9a9a9a));
+  font-variant-numeric: tabular-nums;
+}
+.mdl-chart .ax .grid {
+  stroke: var(--chart-grid, rgba(200, 200, 200, 0.1));
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+.mdl-day-shade {
+  fill: rgba(255, 255, 255, 0.025);
+}
+.mdl-unit {
+  font: 500 9.5px var(--m-font-mono, var(--font-mono, monospace));
+  fill: var(--m-text-3, var(--text-3, #9a9a9a));
+}
+/* bands: GFS amber, ECMWF grey, the AI model hatched amber */
+.mdl-band-p0 {
+  fill: var(--chart-forecast, #f5c060);
+  fill-opacity: 0.2;
+}
+.mdl-band-p1 {
+  fill: #cfcfcf;
+  fill-opacity: 0.14;
+}
+.mdl-band-ai {
+  stroke: none;
+}
+.mdl-hatch-line {
+  stroke: var(--chart-forecast, #f5c060);
+  stroke-width: 1.4;
+  stroke-opacity: 0.55;
+}
+.mdl-line {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.mdl-line-p0 {
+  stroke: var(--chart-forecast, #f5c060);
+  stroke-width: 1.7;
+}
+.mdl-line-p1 {
+  stroke: #d9d9d9;
+  stroke-width: 1.5;
+}
+.mdl-line-ai {
+  stroke: var(--chart-forecast, #f5c060);
+  stroke-width: 1.7;
+  stroke-dasharray: 5 3;
+  stroke-linecap: butt;
+}
+.mdl-line-thin {
+  stroke: rgba(230, 230, 230, 0.6);
+  stroke-width: 1;
+}
+.mdl-hover line {
+  stroke: var(--chart-cursor, #e6e6e6);
+  stroke-opacity: 0.6;
+  stroke-width: 1;
+}
+.mdl-dot {
+  stroke: #0c0c0c;
+  stroke-width: 1.2;
+}
+.mdl-dot-p0,
+.mdl-dot-ai {
+  fill: var(--chart-forecast, #f5c060);
+}
+.mdl-dot-p1,
+.mdl-dot-thin {
+  fill: #d9d9d9;
+}
+.mdl-readout {
+  margin: 2px 0 0;
+  min-height: 1.45em;
+  font-size: var(--m-fs-xs, 11px);
+  line-height: 1.45;
+  color: var(--m-text-3, var(--text-3, #9a9a9a));
+  font-variant-numeric: tabular-nums;
+}
+.mdl-readout strong {
+  font-weight: 600;
+  color: var(--m-text-2, var(--text-2, #cfcfcf));
+}
+
+/* ------------------------------------------------------------------------------------- legend, days, credits */
+.mdl-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  margin-top: 6px;
+}
+.mdl-legend > .mdl-note {
+  flex-basis: 100%;
+  margin-top: 2px;
+}
+.mdl-legend-group {
+  min-width: 0;
+}
+.mdl-legend-h {
+  margin: 0 0 2px;
+  font-size: var(--m-fs-xs, 11px);
+  font-weight: 600;
+  color: var(--m-text-2, var(--text-2, #cfcfcf));
+}
+.mdl-legend-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mdl-legend-group li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  font-size: var(--m-fs-xs, 11px);
+  line-height: 1.6;
+}
+.mdl-legend-group li.is-unavailable {
+  color: var(--m-text-3, var(--text-3, #9a9a9a));
+}
+.mdl-legend-note {
+  flex-basis: 100%;
+  padding-left: 24px;
+  line-height: 1.4;
+  color: var(--m-text-3, var(--text-3, #9a9a9a));
+}
+/* swatches: a band with its middle line (solid), hatched with a dashed line (AI), a thin line (3 km model) */
+.mdl-sw {
+  position: relative;
+  flex: none;
+  display: inline-block;
+  width: 18px;
+  height: 9px;
+  border-radius: 2px;
+  align-self: center;
+}
+.mdl-sw::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 4px;
+  border-top: 1.6px solid transparent;
+}
+.mdl-sw-p0 {
+  background: rgba(245, 192, 96, 0.28);
+}
+.mdl-sw-p0::after {
+  border-top-color: var(--chart-forecast, #f5c060);
+}
+.mdl-sw-p1 {
+  background: rgba(207, 207, 207, 0.2);
+}
+.mdl-sw-p1::after {
+  border-top-color: #d9d9d9;
+}
+.mdl-sw-ai {
+  background: repeating-linear-gradient(135deg, rgba(245, 192, 96, 0.55) 0 1.4px, transparent 1.4px 4px);
+}
+.mdl-sw-ai::after {
+  border-top-style: dashed;
+  border-top-color: var(--chart-forecast, #f5c060);
+}
+.mdl-sw-thin::after {
+  border-top-width: 1px;
+  border-top-color: rgba(230, 230, 230, 0.6);
+}
+.mdl-sw-none {
+  border: 1px dashed var(--m-text-4, var(--text-4, #8a8a8a));
+  height: 8px;
+}
+.mdl-days {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.mdl-day {
+  position: relative;
+  padding-left: 12px;
+  line-height: 1.45;
+  color: var(--m-text-2, var(--text-2, #cfcfcf));
+}
+.mdl-day::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.55em;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--m-text-4, var(--text-4, #8a8a8a));
+}
+/* a day the models disagree on: the model amber mark and brighter text (never green, no traffic lights) */
+.mdl-day.is-disagree {
+  color: var(--m-text, var(--text, #f0f0f0));
+}
+.mdl-day.is-disagree::before {
+  border-radius: 1px;
+  background: var(--chart-forecast, #f5c060);
+}
+.mdl-unavail {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+.mdl-credits {
+  margin: 10px 0 0;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--m-text-3, var(--text-3, #9a9a9a));
+}
+.mdl-credits a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgba(200, 200, 200, 0.35);
+  text-underline-offset: 2px;
+}
+.mdl-credits a:hover,
+.mdl-credits a:focus-visible {
+  color: var(--m-text-2, var(--text-2, #cfcfcf));
+}
+
+/* ------------------------------------------------------------------------------------- the table alternative */
+.mdl-table-wrap {
+  margin-top: 6px;
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--m-border, var(--hairline, rgba(200, 200, 200, 0.16)));
+  border-radius: var(--m-radius-sm, 6px);
+}
+.mdl-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--m-fs-xs, 11px);
+  font-variant-numeric: tabular-nums;
+}
+.mdl-table caption {
+  padding: 6px 8px;
+  text-align: left;
+  color: var(--m-text-3, var(--text-3, #9a9a9a));
+}
+.mdl-table th,
+.mdl-table td {
+  padding: 3px 8px;
+  text-align: right;
+  white-space: nowrap;
+  border-top: 1px solid var(--m-border, rgba(200, 200, 200, 0.1));
+}
+.mdl-table th[scope='row'],
+.mdl-table thead th:first-child {
+  text-align: left;
+  font-weight: 500;
+  color: var(--m-text-2, var(--text-2, #cfcfcf));
+}
+.mdl-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--m-panel-raised, var(--glass-raised, #1a1a1a));
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------------------------------------- the Command drawer */
+/* With the weather models (Command, live fire) the drawer is taller and its body scrolls: the accuracy line, the
+   models, then the charts at their own height. */
+.mdl-drawer-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+}
+.mdl-drawer-scroll > * {
+  flex: none;
+}
+@media (min-width: 761px) {
+  section.mw-drawer:has(.mdl-drawer-scroll) {
+    height: min(calc(var(--m-drawer-h, 300px) + 240px), calc(100vh - var(--m-chrome-top, 64px) - var(--mw-bottom-stack, 0px) - 4 * var(--m-gap, 12px)));
+  }
+  .mdl-drawer-scroll .mw-drawer-charts {
+    height: 230px;
+  }
+}
+@media (max-width: 760px) {
+  .mdl-drawer-scroll .mw-drawer-charts {
+    overflow: visible;
+  }
+}
+.mdl-credit-line {
+  display: block;
+}

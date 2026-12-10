@@ -3,7 +3,9 @@
 // units (as in Forensic, where they stay visible in the dock). Charts load on first open (AnalysisCharts.tsx).
 // Drawing a new profile path needs the Forensic 3D terrain; the drawer says so instead of waiting for clicks the map
 // does not deliver. The incident's data sources and their credits sit under the charts. Brief 3 (§14.4): the model's
-// accuracy in the fire's region (the Command line) above the charts.
+// accuracy in the fire's region (the Command line) above the charts. Brief 7 (PLAN-7 §5.5): in the Command preset, for
+// a live fire, the weather-model block (ui/models/ModelsSection.tsx) sits below the accuracy line and above the charts;
+// the drawer is then taller and its body scrolls (styles/models.css). Never in Public.
 import { Box, PenLine, X } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef } from 'react'
 import { useStore } from '../../state/store'
@@ -11,6 +13,8 @@ import { useWorkspace } from '../../state/workspace'
 import { Spinner } from '../controls'
 import { DataSourcesNote } from '../DataCredits'
 import { RegionAccuracy } from '../RegionAccuracy'
+import { ModelsSection } from '../models/ModelsSection'
+import { useModelsSectionFor } from '../models/modelsPlacement'
 import { switchWorkspace } from './handoff'
 import { useDrawerFocus } from './hooks'
 
@@ -31,11 +35,20 @@ function DrawPathNotice() {
   )
 }
 
+function ChartsLoading() {
+  return (
+    <div className="mw-drawer-loading">
+      <Spinner size={14} /> Loading charts…
+    </div>
+  )
+}
+
 export function AnalysisDrawer() {
   const open = useWorkspace((s) => s.panels.analysis)
   const setPanel = useWorkspace((s) => s.setPanel)
   const drawing = useStore((s) => s.drawingPath)
   const command = useWorkspace((s) => s.preset === 'command')
+  const models = useModelsSectionFor('command') != null
   const heading = useRef<HTMLHeadingElement | null>(null)
   useDrawerFocus(open, heading, 'analysis')
   // a path drawing started here cannot finish on the map: stop it when the drawer closes
@@ -62,17 +75,24 @@ export function AnalysisDrawer() {
         </button>
       </header>
       {drawing && <DrawPathNotice />}
-      {/* Public: the words, the score one tap away (decision 7); Command: the score */}
-      <RegionAccuracy className="mw-drawer-accuracy" words={!command} />
-      <Suspense
-        fallback={
-          <div className="mw-drawer-loading">
-            <Spinner size={14} /> Loading charts…
-          </div>
-        }
-      >
-        <AnalysisCharts />
-      </Suspense>
+      {models ? (
+        // Command, live fire: accuracy, then the weather models, then the charts, in one scrolling body
+        <div className="mdl-drawer-scroll">
+          <RegionAccuracy className="mw-drawer-accuracy" />
+          <ModelsSection where="command" />
+          <Suspense fallback={<ChartsLoading />}>
+            <AnalysisCharts />
+          </Suspense>
+        </div>
+      ) : (
+        <>
+          {/* Public: the words, the score one tap away (decision 7); Command: the score */}
+          <RegionAccuracy className="mw-drawer-accuracy" words={!command} />
+          <Suspense fallback={<ChartsLoading />}>
+            <AnalysisCharts />
+          </Suspense>
+        </>
+      )}
       <DataSourcesNote className="mw-drawer-credits" inline />
     </section>
   )
