@@ -61,7 +61,8 @@ describe('AppMenu', () => {
 describe('the slot stubs render nothing (no gap) until their roles fill them', () => {
   it('menu items, banner, start-up sync and the data-health panel', () => {
     const onDone = () => undefined
-    for (const Item of [ShareItem, GlossaryItem, ScorecardItem, DataHealthItem]) expect(html(createElement(Item, { onDone }))).toBe('')
+    // an item renders nothing (no gap) until its role fills it, then one real control (review R5)
+    for (const Item of [ShareItem, GlossaryItem, ScorecardItem, DataHealthItem]) expect(html(createElement(Item, { onDone }))).toMatch(/^$|^<(button|a) [^>]*class="app-menu-item"/)
     expect(html(createElement(SharedViewBanner, { where: 'map' }))).toBe('')
     expect(html(createElement(SharedViewBanner, { where: 'forensic' }))).toBe('')
     expect(html(createElement(ExactViewSync))).toBe('')

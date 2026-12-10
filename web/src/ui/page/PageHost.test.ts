@@ -117,7 +117,8 @@ describe('the stub pages (filled by web-scorecard and web-glossary-cards)', () =
   it('render their frame and title; a tooltip target on the page', () => {
     const g = html(createElement(GlossaryPage))
     expect(text(g)).toContain('Words explained')
-    expect(g).toMatch(/class="page-stub" data-tip="/)
+    // filled by web-glossary-cards (brief 7): the search's tooltip is the page's tooltip target
+    expect(g).toMatch(/class="gl-search" data-tip="/)
     const s = html(createElement(ScorecardPage))
     expect(text(s)).toContain('Scorecard')
     expect(text(s)).toContain('Tests of past forecasts. Not a statement about any place today.')
