@@ -222,3 +222,134 @@ Every finding has a concrete input that I ran. The repro scripts stayed in the s
 - an inline import of `fire3d.config` with each R3 value.
 
 Open-Meteo was never called live: every weather request in this review went to mock transports or recorded samples.
+
+## Fixes
+
+- **Fixer role:** `backend-foundations-fix`, 2026-12-10, branch `claude/cool-mayer-ki7to6`.
+- **Ports used:** API 8731 and web 5211. Both servers were stopped by PID afterwards, and both ports were confirmed
+  closed.
+- **Method:** each finding was checked first, by a test that failed on the old code (R1, R2) or by running the old
+  code (R3). Then came the fix, and then the same test passing.
+- **Commits:** `3ecff48` (R1), `8be84a1` (R2), `bf32952` (R3, R4, R5).
+
+| Finding | Result | Commit |
+|---|---|---|
+| R1 (major) | Fixed | `3ecff48` |
+| R2 (minor) | Fixed | `8be84a1` |
+| R3 (minor) | Fixed | `bf32952` |
+| R4 (nit) | Fixed in the docs, as the review suggested; the code is unchanged | `bf32952` |
+| R5 (nit) | Fixed | `bf32952` |
+| R6 (nit, optional) | Not fixed; reasons below | none |
+
+### R1: only an HTTP 400 is an "error answer" now
+
+- **Checked:** the new test `test_only_a_400_is_an_error_answer` failed on the old code for all three cases:
+  - a 429 "Too many concurrent requests";
+  - a 403;
+  - a 404.
+
+  Each time the requests went `gfs_hrrr,gfs_seamless`, then `gfs_seamless`, then `ncep_rrfs_conus`.
+- **Fix** (`backend/fire3d/sources/weather.py`): the error-answer path (F11) now runs only for `e.status == 400`, as
+  PLAN-7 §7.1 says. Any other 4xx keeps the old behaviour:
+  - a 429 gets `fire3d.http`'s own backoff retries;
+  - then the chunk is skipped with a warning;
+  - there is no GFS-alone retry, no RRFS request and no `ANCHOR_RRFS_AFTER_ERROR`.
+- **Test:** the test now asserts a single request chain: 5 attempts for the 429 (http's backoff), 1 for the 403 and
+  the 404. The error is a `WeatherError`, not a quota refusal.
+- **Wording:** "HTTP 400" now appears in all of these:
+  - the module docstring;
+  - SPEC §5.5, §8.4 and the data-source table;
+  - docs/validation.md.
+- **Not changed (not owned by this role):** PLAN-7 §3.2 (line 395) and CONTRACT §18 (line 5350) still say "4xx".
+  This is recorded as a cross-role request.
+
+### R2: a run on stored weather now says which anchor it used
+
+- **Checked:** I wrote an end-to-end test on a copy of `fixture-live`. Its stored weather is RRFS-anchored and was
+  fetched 10 minutes earlier, and the network is blocked. On the old code the run had `anchor: rrfs_conus` but no
+  `ANCHOR_RRFS_USED` in its warnings.
+- **Fix** (`backend/fire3d/build/weather_bundle.py`): `deterministic_grid` now adds the `weather/copy.py` sentence on
+  both stored-weather paths: weather reused as it is, and weather used after a failed fetch. The new helpers are
+  `anchor_note` and `has_anchor_note`. The rules:
+  - **RRFS:** `ANCHOR_RRFS_AFTER_ERROR` when the build that stored the weather wrote it in the manifest warnings;
+    otherwise `ANCHOR_RRFS_USED`.
+  - **GFS:** `ANCHOR_GFS_ONLY`, but only when the run's window reaches forecast hours (`forecast_from_ms`).
+  - **HRRR, and past windows:** nothing.
+  - A sentence is never added twice, and the synthetic fixtures get none.
+
+  The weather.json fallback in `backend/fire3d/spread/ensemble.py` does the same, with the usual "weather: " prefix.
+- **Tests:**
+  - in `test_spread_ensemble.py`: `test_run_on_stored_rrfs_weather_says_so` and
+    `test_run_on_stored_weather_keeps_the_builds_anchor_sentence` (end to end, no network), and
+    `test_weather_json_fallback_names_an_rrfs_anchor`;
+  - in `test_weather_bundle.py`: `test_members_on_stored_weather_name_their_anchor` and `test_anchor_note_rules`.
+- **Screenshot:** `docs/redesign/shots-7/backend-foundations-fix/forensic-rrfs-run-warnings.png`.
+  - Setup: a scratch copy of `fixture-live` with RRFS-anchored stored weather, then Forensic → Analysis → that run.
+  - Result: the run's first warning is the RRFS sentence, in plain words.
+  - The "weather: scratch moisture" line comes from the scratch setup, which fixed the moisture to avoid network
+    calls. It is not app text.
+- **Edge case left as is:** a live bundle with RRFS-anchored stored weather, plus a run whose window lies wholly in
+  the past.
+  - Such a run still reads `anchor: rrfs_conus`, because `GridWeather.run_anchor` reports it, and it now carries the
+    RRFS sentence.
+  - So the sentence matches the anchor field, but RRFS may not have driven any of that run's hours.
+  - This case is rare.
+
+### R3: a bad cap size gives the default
+
+- **Checked:** I ran the old `_env_mb_bytes`:
+  - `-5` → 0 bytes ("no cap");
+  - `nan` → 0 bytes;
+  - `inf` → `OverflowError`.
+- **Fix** (`backend/fire3d/config.py`): a value that is not finite or is negative gives the default. Only an explicit
+  `0` means "no cap".
+- **Tests:**
+  - `test_env_cap_sizes_never_mean_no_cap_by_mistake` covers `-5`, `nan`, `inf`, `-inf`, `1e400`, `abc`, empty, `0`,
+    `512` and `2.5`;
+  - `test_an_infinite_cap_does_not_stop_the_import` imports the config in a fresh interpreter with `inf` and `-5`,
+    and both caps come out at 1 GiB.
+
+### R4: the anchor convention is documented
+
+- **SPEC §5.5** now says that for a window with no forecast hours, `anchor` is:
+  - `hrrr` when HRRR had an hour in the window;
+  - otherwise `gfs_seamless` **by convention**, even where ERA5 filled the hours.
+
+  It also says that the synthetic fixtures read as `hrrr`, and that `weather.source` (`archive:era5`, `fixture:`)
+  should be read before grouping runs by anchor.
+- `contracts.py` and `types.ts` carry the same note.
+- The code is unchanged, because the contract says `anchor` is never null.
+- **Cross-role request to backend-ledger:** skip `fixture:` and archive-only runs when grouping scores by anchor.
+
+### R5: one list of Earthdata hosts
+
+- The hosts now live only in the `SECRETS` row. `config.EARTHDATA_AUTH_HOSTS` is a read-only copy (the same tuple
+  object).
+- The docstrings in `config.py` and `http.py` point to the table.
+- No code patched the old attribute (grep), so no caller changed.
+- **Test:** `test_the_table_is_the_only_list_of_earthdata_hosts`. Adding a host to the row alone lets the header
+  through.
+
+### R6: not fixed
+
+- The review marks this fix as optional, and the plan allows trimming inline. The trim is already limited to once per
+  10 minutes per process.
+- A daemon thread brings its own risks:
+  - it can be killed when a short CLI run exits, in the middle of a trim, which would leave a `.bin` without its
+    `.json` partner;
+  - the cache-cap tests would have to wait for the thread to finish.
+- The gain is small: one pause of about 2 s, at most once per 10 minutes, on a cache of about 40,000 files.
+- This is left as a follow-up for the integrator, in case the pause shows up on the user's Mac.
+
+### Gates after the fixes
+
+| Check | Result |
+|---|---|
+| `cd backend && uv run pytest -q` | 1557 passed, 9 skipped |
+| `npm run typecheck` | exit 0 |
+| `npm run lint` | 55 warnings, all in `src/scene` (the baseline) |
+| `npm test` | 160 files; 1984 passed, 3 skipped |
+| `npm run build` | exit 0 |
+| Count-only secret scan | The FIRMS key is in 0 tracked files, 0 lines of `git diff fb26646..HEAD` and 0 scratch files. `EARTHDATA_TOKEN` is not set. |
+| Name of the reference demo | 0 hits in the diff |
+| Live requests | None. Open-Meteo was not contacted, because the tests use fake transports. |
