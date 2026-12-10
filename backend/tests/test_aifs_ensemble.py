@@ -24,7 +24,7 @@ from fire3d.build import weather_bundle as WB
 from fire3d.contracts import ForecastManifest, contract_problems
 from fire3d.sources import weather as W
 from fire3d.spread import ensemble
-from fire3d.timeutil import HOUR_MS, fmt_local, iso_to_ms
+from fire3d.timeutil import DAY_MS, HOUR_MS, floor_hour_ms, fmt_local, iso_to_ms
 from fire3d.weather import copy as wcopy
 from fire3d.weather import registry
 
@@ -43,11 +43,13 @@ def aifs_id() -> str:
 class RecordedEnsemble:
     """Serves the recorded AIFS answer for any number of locations, cut to the asked dates (as Open-Meteo does:
     hours outside the stored run are simply not there). Every location gets the same series, nudged by +0.01 °C per
-    location so the points can be told apart."""
+    location so the points can be told apart. ``shift_ms`` (whole days) moves the answer to another day, for a
+    fixture bundle made on another day (fixture-live's dates are relative to when ``make_fixture.py`` ran)."""
 
     def __init__(self) -> None:
         self.doc = json.loads(SAMPLE.read_text())
         self.calls: list[dict] = []
+        self.shift_ms = 0
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         assert request.url.host == "ensemble-api.open-meteo.com", request.url.host
@@ -57,12 +59,13 @@ class RecordedEnsemble:
         d0, d1 = date.fromisoformat(q["start_date"]), date.fromisoformat(q["end_date"])
         a = int(datetime(d0.year, d0.month, d0.day, tzinfo=timezone.utc).timestamp())
         b = int(datetime(d1.year, d1.month, d1.day, tzinfo=timezone.utc).timestamp()) + 86400
-        keep = [i for i, t in enumerate(h["time"]) if a <= t < b]
+        shift = self.shift_ms // 1000
+        keep = [i for i, t in enumerate(h["time"]) if a <= t + shift < b]
         variables = q["hourly"].split(",")
         lats = q["latitude"].split(",")
         locs = []
         for p, (la, lo) in enumerate(zip(lats, q["longitude"].split(","))):
-            hourly: dict = {"time": [h["time"][i] for i in keep]}
+            hourly: dict = {"time": [h["time"][i] + shift for i in keep]}
             for key, vals in h.items():
                 if key == "time" or key.split("_member")[0] not in variables:
                     continue
@@ -133,41 +136,46 @@ def test_aifs_needs_no_secret_and_unknown_tokens_never_go_out(recorded: Recorded
 
 
 # --- the members: bias-corrected onto the anchor, with the F18 sentence ---------------------------------------------
-def _live_aifs_bundle(tmp_data_dir: Path, monkeypatch: pytest.MonkeyPatch, src_bundle: Path, *,
-                      anchor_past: bool = True) -> Path:
+def _live_aifs_bundle(tmp_data_dir: Path, monkeypatch: pytest.MonkeyPatch, src_bundle: Path,
+                      recorded: RecordedEnsemble, *, anchor_past: bool = True) -> tuple[Path, int]:
     """A copy of fixture-live whose sim/weather.npz looks like real HRRR-anchored weather fetched 10 minutes before
-    the bundle's "now" (Dec 10 16:00 UTC, the sample's day), so a live run reuses it and asks only the ensemble.
-    ``anchor_past`` False: the anchor mask is empty before Dec 10 (no 3 km hours under the held ones)."""
+    the bundle's "now", so a live run reuses it and asks only the ensemble; the recorded answer is moved to the
+    bundle's day. Returns the folder and the ensemble's first value (00 UTC of the bundle's day).
+    ``anchor_past`` False: the anchor mask is empty before that hour (no 3 km hours under the held ones)."""
     bdir = tmp_data_dir / "incidents" / "aifs-live"
     shutil.copytree(src_bundle, bdir)
     man = bundle.load_manifest(bdir)
     now = int(man["time_range"]["now_ms"])
+    recorded.shift_ms = (now // DAY_MS - FIRST // DAY_MS) * DAY_MS
+    first = FIRST + recorded.shift_ms
     gw = WB.load_grid_weather(bdir)
     ff = int(gw.forecast_from_ms)
-    mask = (gw.t_ms < ff + 40 * HOUR_MS) & ((gw.t_ms >= FIRST) | anchor_past)
+    mask = (gw.t_ms < ff + 40 * HOUR_MS) & ((gw.t_ms >= first) | anchor_past)
     WB.save_grid_weather(bdir, replace(gw, source="open-meteo:gfs_hrrr+gfs_seamless", anchor=registry.anchor_ids()[0],
                                        hrrr=mask, fetched_ms=now - 10 * 60_000))
     monkeypatch.setattr(WB, "now_ms", lambda: now)
     monkeypatch.setattr(W, "now_ms", lambda: now)
     monkeypatch.setattr(WB, "live_moisture_for", lambda *a, **k: (1.0, 1.2, "test moisture"))
-    return bdir
+    return bdir, first
 
 
 def test_members_from_recorded_aifs(tmp_data_dir, monkeypatch, recorded, fixture_live_bundle) -> None:
     aifs = aifs_id()
-    bdir = _live_aifs_bundle(tmp_data_dir, monkeypatch, fixture_live_bundle)
+    bdir, first = _live_aifs_bundle(tmp_data_dir, monkeypatch, fixture_live_bundle, recorded)
     man = bundle.load_manifest(bdir)
     start = int(man["time_range"]["now_ms"])
-    assert start == iso_to_ms("2026-12-10T16:00:00Z")
     ml = WB.member_weathers(bdir, start, 24, aifs)
     assert ml.ensemble == aifs and len(ml) == 51 and {m.driver for m in ml} == {aifs}
     assert ml.anchor == registry.anchor_ids()[0] and len(recorded.calls) == 1
     assert ml.source.startswith(f"open-meteo:ensemble:{registry.provider_model(aifs)} (bias-corrected")
-    # F18: the window starts at Dec 7 16:00 UTC (72 h spin-up), the values at Dec 10 00:00 UTC: 56 hours held
-    note = wcopy.ensemble_past_held(registry.label(aifs), fmt_local(FIRST, man["summary"].get("time_zone")
-                                                                     or ensemble.zone_of(man)), 56)
+    # F18: the window starts 72 h before the start (spin-up), the values at 00 UTC of the start's day: e.g. a 16:00
+    # UTC start holds the first value for 56 hours ("... has no values before Dec 09, 16:00 PST. For the 56 hours")
+    held = (first - floor_hour_ms(start - 72 * HOUR_MS)) // HOUR_MS
+    assert 48 < held <= 72
+    tz = man["summary"].get("time_zone") or ensemble.zone_of(man)
+    note = wcopy.ensemble_past_held(registry.label(aifs), fmt_local(first, tz), held)
     assert note in ml.warnings, ml.warnings
-    assert "ECMWF AIFS 51 (AI) has no values before Dec 09, 16:00 PST. For the 56 hours before that" in note
+    assert note.startswith(f"ECMWF AIFS 51 (AI) has no values before {fmt_local(first, tz)}. For the {held} hours")
     assert not any(w.endswith("its runs repeat their first hour.") for w in ml.warnings)     # not the raw variant
     # the members are centred on the anchor while it has values (the members' own output is the forecast part)
     det = WB.member_weathers(bdir, start, 24, "none")[0]
@@ -179,7 +187,7 @@ def test_members_from_recorded_aifs(tmp_data_dir, monkeypatch, recorded, fixture
 def test_raw_sentence_when_no_anchor_hours_under_the_held_ones(tmp_data_dir, monkeypatch, recorded,
                                                               fixture_live_bundle) -> None:
     aifs = aifs_id()
-    bdir = _live_aifs_bundle(tmp_data_dir, monkeypatch, fixture_live_bundle, anchor_past=False)
+    bdir, _ = _live_aifs_bundle(tmp_data_dir, monkeypatch, fixture_live_bundle, recorded, anchor_past=False)
     start = int(bundle.load_manifest(bdir)["time_range"]["now_ms"])
     ml = WB.member_weathers(bdir, start, 24, aifs)
     said = [w for w in ml.warnings if w.startswith(registry.label(aifs) + " has no values before")]
@@ -203,14 +211,15 @@ def test_past_held_note_rules() -> None:
 # --- the run: AIFS_NOTE first, drivers, shadow status, the F18 sentence, a valid forecast.json ----------------------
 def test_aifs_run_end_to_end(tmp_data_dir, monkeypatch, recorded, fixture_live_bundle) -> None:
     aifs = aifs_id()
-    bdir = _live_aifs_bundle(tmp_data_dir, monkeypatch, fixture_live_bundle)
+    bdir, _ = _live_aifs_bundle(tmp_data_dir, monkeypatch, fixture_live_bundle, recorded)
     fm = ensemble.run_forecast(bdir, horizon_h=6, ensemble=aifs, members=3, workers=1)
     assert fm.weather.ensemble == aifs and fm.weather.members == 3
     assert fm.warnings[0] == wcopy.AIFS_NOTE
     assert any(w.startswith(f"weather: {registry.label(aifs)} has no values before") for w in fm.warnings)
     (drv,) = fm.weather.drivers or []
     assert drv.id == aifs and drv.family == "ai" and drv.status == "shadow" and drv.label == "ECMWF AIFS 51 (AI)"
-    assert drv.credit.startswith("© 2026 European Centre for Medium-Range Weather Forecasts (ECMWF).")
+    year = datetime.fromtimestamp(fm.issued_ms / 1000, timezone.utc).year
+    assert drv.credit.startswith(f"© {year} European Centre for Medium-Range Weather Forecasts (ECMWF).")
     assert "based on data and products of the European Centre for Medium-Range Weather Forecasts (ECMWF)" in drv.credit
     assert fm.weather.anchor == registry.anchor_ids()[0]
     assert registry.lowest_status([drv.id, fm.weather.anchor]) == "shadow"

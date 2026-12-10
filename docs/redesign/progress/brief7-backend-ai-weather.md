@@ -68,3 +68,15 @@ fire-weather outlook routes, and (cut line) the count layers. Ports for this run
 - `test_model_fixtures.py` compares the fixture-live examples value for value only when they were made from the
   same fixture-live; after fixture-live is made again at another time it compares their shape (keys, states,
   reasons, model rows, lengths), so the gate does not break on another computer.
+
+## Final
+
+- Gates (2026-12-10): backend 1627 passed, 9 skipped; web typecheck green, lint 55 warnings (baseline, all in
+  src/scene), 160 test files 2002 passed 3 skipped, build green.
+- API on port 8739 (FIRE3D_LIVE=0): the three routes answer as specified on fixture-live, fixture-demo and an
+  unknown id; server stopped by PID.
+- test_aifs_ensemble moves the recorded AIFS answer to fixture-live's day, and the credit year follows the run's
+  issue time, so the tests hold whenever the fixture is made.
+- Live check: not possible (Open-Meteo's daily limit, HTTP 429, for this computer's shared address).
+- No screenshots: this role changed no web view (the model-comparison view is web-model-compare's).
+- Report: docs/redesign/reports/brief7-backend-ai-weather.json; as built: docs/redesign/contract7/backend-ai-weather.md.

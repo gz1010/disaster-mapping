@@ -1,0 +1,80 @@
+{
+  "role": "backend-ai-weather",
+  "brief": 7,
+  "status": "done",
+  "summary": "All four milestones are done, including M4 (the cut line). M1: ECMWF AIFS works end to end as a third ensemble through the registry, tested offline on the recorded 51-member sample (no gusts). Runs whose spin-up reaches back before AIFS's first value (00 UTC of the day it is asked) hold that first value. They say so in plain words: ENSEMBLE_PAST_HELD, or ENSEMBLE_PAST_HELD_RAW when no 3 km hours lie under the held ones. An AIFS run puts AIFS_NOTE first and has the shadow status. The ECMWF credit gains the 'based on data and products of ECMWF' sentence ECMWF's terms ask for (checked on ecmwf.int on 2026-12-10). A timed 51-member run took 166 s against the 240 s budget. M2: GET /api/weather-models (allowed rows only); weather/compare.py and GET model-compare. The comparison uses 4 Open-Meteo requests per live fire per 6 h, plus RRFS only when HRRR has no forecast hours. The families are compared only at 00/06/12/18 UTC, and a test checks 3-hourly against 6-hourly runs. Fixture bundles answer synthetic values. Five example answers are in web/src/api/__fixtures__/models/, checked by test_model_fixtures.py. M3: GET fire-weather-outlook, with the 15 % and 6.7056 m/s boundaries counted and tests for DST days, zero days and missing model days. M4: burned_count_24h/48h uint8 layers in run_forecast and in fixture-live's fx-001.",
+  "commits": [
+    "a2590b2 brief 7 backend-ai-weather: M1 AIFS end to end",
+    "b4da31b brief 7 backend-ai-weather: M2 weather-models and model-compare routes",
+    "acdc549 brief 7 backend-ai-weather: M3 fire-weather outlook tests",
+    "db04a15 brief 7 backend-ai-weather: M4 burned_count_24h/48h layers",
+    "(final) brief 7 backend-ai-weather: report, as-built note, time-independent fixture tests"
+  ],
+  "files": [
+    "backend/fire3d/sources/weather.py",
+    "backend/fire3d/build/weather_bundle.py",
+    "backend/fire3d/spread/ensemble.py",
+    "backend/fire3d/weather/registry.py",
+    "backend/fire3d/weather/copy.py",
+    "backend/fire3d/weather/compare.py",
+    "backend/fire3d/weather/outlook.py",
+    "backend/fire3d/weather/synthetic.py",
+    "backend/fire3d/weather/examples.py",
+    "backend/fire3d/api/weather_models.py",
+    "backend/scripts/make_fixture.py",
+    "backend/tests/test_aifs_ensemble.py",
+    "backend/tests/test_weather_compare.py",
+    "backend/tests/test_weather_outlook.py",
+    "backend/tests/test_weather_models_api.py",
+    "backend/tests/test_model_fixtures.py",
+    "backend/tests/test_spread_ensemble.py",
+    "web/src/api/__fixtures__/models/weather-models.json",
+    "web/src/api/__fixtures__/models/model-compare-fixture-live.json",
+    "web/src/api/__fixtures__/models/fire-weather-outlook-fixture-live.json",
+    "web/src/api/__fixtures__/models/model-compare-one-unavailable.json",
+    "web/src/api/__fixtures__/models/model-compare-live-only.json",
+    "SPEC.md",
+    "docs/redesign/contract7/backend-ai-weather.md",
+    "docs/redesign/progress/brief7-backend-ai-weather.md",
+    "docs/redesign/reports/brief7-backend-ai-weather.json"
+  ],
+  "verification": {
+    "backend_pytest": "cd backend && uv run pytest -q: 1627 passed, 9 skipped (2026-12-10, after M4; the skips need real bundles or fixture-east)",
+    "web_typecheck": "green",
+    "web_lint": "55 warnings, all in src/scene (baseline); none added (this role changed no web source file)",
+    "web_test": "160 files, 2002 passed, 3 skipped (with the other agent's working-tree changes present)",
+    "web_build": "green",
+    "api_e2e": "uvicorn on 8739 (FIRE3D_LIVE=0) against data/incidents: GET /api/weather-models 200 'public, max-age=3600' with 6 rows; fixture-live model-compare 200 ok fixture:synthetic 10 days, fire-weather-outlook 200 ok 10 days; fixture-demo both live_only; unknown id 404; all 'no-cache'. Server stopped by PID.",
+    "timing": "51 members 165.6 s, 31 members 111.7 s (fixture-live copy, perturbed members, 72 h, 2 workers on 4 cores); both inside the 240 s budget and both on the x2 downsampled grid after a member passed the 20 s per-member cap",
+    "live_requests": "1 attempt, which failed: the AIFS check with past_days=3 against ensemble-api.open-meteo.com. After proxy connection errors, Open-Meteo answered HTTP 429 (daily request limit) to this cloud computer's shared address, so the check could not be made. No further live request was made. Two reads of ECMWF pages (open-data, licences/general) for the terms.",
+    "secret_leak_scan": "count-only: 0 occurrences of FIRMS_MAP_KEY (set) or EARTHDATA_TOKEN (not set) in this role's files and in the diffs of its commits",
+    "name_scan": "no 'FireTrace' in this role's files (SPEC.md's existing rule line and the reference image path are not this role's)",
+    "registry_grep": "model ids in fire3d appear only in weather/registry.py and contracts.py's literals (test_weather_registry exact-grep test passes); the new modules look ids up through the registry"
+  },
+  "screenshots": [],
+  "contract_deviations": [
+    "None in the contract shapes.",
+    "live_only compare answers have empty models (and t_ms, days). The live_only outlook keeps its model rows (labels only).",
+    "Four plain-words strings added to weather/copy.py that PLAN-7 6.1 does not list: ENSEMBLE_PAST_HELD_RAW, OUTLOOK_LIVE_ONLY, COMPARE_ALL_UNAVAILABLE, COMPARE_BUDGET (texts in contract7/backend-ai-weather.md).",
+    "The ECMWF credit adds the sentence ECMWF's terms ask for ('These forecasts are based on data and products of the European Centre for Medium-Range Weather Forecasts (ECMWF).')."
+  ],
+  "known_issues": [
+    "The live AIFS past_days check could not be made (Open-Meteo 429 daily limit to this computer's shared address). If AIFS has past hours, the code holds nothing and says nothing. If it has none (the recorded case), the F18 note appears.",
+    "On this computer both 31- and 51-member runs fall back to the x2 downsampled grid (2 workers). A computer with more cores would run full resolution.",
+    "fixture-live was made again (data/ is not in git; its dates are relative to when make_fixture.py runs). A fixture-live made before brief 7 has no count layers: that test then skips and asks for make_fixture.py.",
+    "Synthetic AIFS offsets (+12 humidity points on local day 2, +3.5 m/s wind on local day 3) are made up so the 'disagree' state shows on fixture-live; they are labelled fixture:synthetic and are never real data.",
+    "The outlook counts a dry and windy hour only where a model has values. AIFS computes every 6 h (Open-Meteo fills the hours between), so it can miss a short spell between its steps. The web legend should say so."
+  ],
+  "cross_role_requests": [
+    "backend-ledger: compare.after_fetch(fetch) is called once after every live fetch (not for fixtures or cache hits). Replace or wrap it to record weather_at_fire; it must never raise. Fetch carries incident_id, lat, lon, time_zone, t_ms, models (ModelSeries id/state/reason/fetched_ms/values field->(members,T)), source, fetched_ms, expires_ms, made_ms.",
+    "web-model-compare: use the example answers in web/src/api/__fixtures__/models/ (state ok with two 'disagree' days, one model unavailable, live_only, the outlook, weather-models). Reasons come verbatim from weather/copy.py: COMPARE_LIVE_ONLY, OUTLOOK_LIVE_ONLY, COMPARE_ALL_UNAVAILABLE, COMPARE_BUDGET, compare_model_unavailable(label), compare_out_of_reach(label, reach_h).",
+    "web roles showing forecast layers: burned_count_24h/48h (uint8, units 'members') appear only when the horizon is longer than 24/48 h. fixture-live's fx-001 has both, fixture-demo's none."
+  ],
+  "notes_for_integrator": [
+    "As built: docs/redesign/contract7/backend-ai-weather.md; SPEC 5.5 'Model comparison and outlook, as built'.",
+    "Remake the examples after a registry, copy or method change: cd backend && uv run python -m fire3d.weather.examples (test_model_fixtures fails until then).",
+    "test_model_fixtures compares fixture-live examples value for value only when they came from the same fixture-live. Otherwise it compares their shape, so the gate holds on another computer.",
+    "test_aifs_ensemble moves the recorded AIFS answer to fixture-live's day, so it does not depend on when the fixture was made."
+  ],
+  "remaining_work": "None for this role. A live AIFS past_days check can be made from a computer where Open-Meteo does not refuse (one request)."
+}
