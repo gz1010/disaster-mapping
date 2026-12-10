@@ -1,6 +1,6 @@
 // The full-page layer (brief 7, PLAN-7 §5.2; critique F19): a portal on document.body (never inside the app root), a
 // modal dialog named by the page's h1, the frame's back button and fixed lines, the two stub pages.
-import { createElement, type ReactNode } from 'react'
+import { createElement, isValidElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { usePage } from '../../state/page'
@@ -9,18 +9,20 @@ import GlossaryPage from '../glossary/GlossaryPage'
 import ScorecardPage from '../scorecard/ScorecardPage'
 import { NOT_ALL_CLEAR, PROTOTYPE_LINE } from '../shell/fixedCopyText'
 import { restoreSsrState, ssrState } from '../ssr.testutil'
+import { useToasts } from '../toast'
 import { PageFrame } from './PageFrame'
-import { PageHost, PageLayer } from './PageHost'
-import { PAGES } from './pages'
-import { BACK_TIP, backLabel, PAGE_TITLE_ID } from './pageText'
+import { PageContent, PageFailed, PageHost, PageLayer } from './PageHost'
+import { pageLoader, PAGES } from './pages'
+import { BACK_TIP, backLabel, PAGE_FAILED, PAGE_FAILED_TITLE, PAGE_RETRY, PAGE_TITLE_ID } from './pageText'
 
-const portal = vi.hoisted(() => ({ calls: [] as unknown[] }))
+const portal = vi.hoisted(() => ({ calls: [] as unknown[], nodes: [] as unknown[] }))
 vi.mock('react-dom', async (orig) => {
   const real = await orig<typeof import('react-dom')>()
   return {
     ...real,
     createPortal: (node: ReactNode, container: unknown) => {
       portal.calls.push(container)
+      portal.nodes.push(node)
       return node
     },
   }
@@ -32,6 +34,7 @@ const text = (h: string) => h.replace(/<[^>]+>/g, '').replace(/&#x27;/g, "'").re
 afterEach(() => {
   restoreSsrState()
   portal.calls.length = 0
+  portal.nodes.length = 0
   vi.unstubAllGlobals()
 })
 
@@ -53,6 +56,28 @@ describe('PageHost', () => {
     ssrState(usePage, { page: null, params: {}, pushed: false })
     expect(html(createElement(PageHost))).toBe('')
     expect(portal.calls).toEqual([])
+  })
+
+  it('keys the layer by its page, so a page opened over another page starts at its top (review R6)', () => {
+    vi.stubGlobal('document', { body: {} })
+    ssrState(usePage, { page: 'glossary', params: {}, pushed: true })
+    html(createElement(PageHost))
+    restoreSsrState()
+    ssrState(usePage, { page: 'scorecard', params: {}, pushed: true })
+    html(createElement(PageHost))
+    const keys = portal.nodes.map((n) => (isValidElement(n) ? n.key : null))
+    // a new key is a new layer element (React mounts it afresh): scroll offset and error state are not carried over
+    expect(keys).toEqual(['glossary', 'scorecard'])
+  })
+
+  it('shows the toast stack inside the page layer, above the page (review R3)', () => {
+    ssrState(useToasts, { toasts: [{ id: 1, text: 'Link copied', tone: 'ok' }] })
+    const h = html(createElement(PageLayer, { page: 'glossary' }))
+    expect(h).toContain('<div class="page-toasts"><div class="toasts" role="status" aria-live="polite">')
+    expect(text(h)).toContain('Link copied')
+    // the strip comes after the page itself, inside the dialog (so it is read out and its close button can be reached)
+    expect(h.indexOf('class="page-toasts"')).toBeGreaterThan(h.indexOf(`id="${PAGE_TITLE_ID}"`))
+    expect(h.lastIndexOf('</div>')).toBe(h.length - '</div>'.length)
   })
 
   it('has one lazy module per page', () => {
@@ -99,6 +124,51 @@ describe('the stub pages (filled by web-scorecard and web-glossary-cards)', () =
     for (const h of [g, s]) {
       expect(text(h)).not.toMatch(/\bsafe\b|low risk|FireTrace/i)
       expect(text(h)).toContain(NOT_ALL_CLEAR)
+    }
+  })
+})
+
+describe('a page that cannot open (review R2)', () => {
+  it('the error boundary catches a page that throws or whose module fails to load, and keeps the frame', () => {
+    expect(PageContent.getDerivedStateFromError()).toEqual({ failed: true })
+    const boundary = new PageContent({ page: 'glossary' })
+    boundary.state = { failed: true }
+    const h = html(boundary.render() as ReturnType<typeof createElement>)
+    // the usual frame: the back button, the h1 the dialog is named by, the notice, "Try again" and the fixed lines
+    expect(h).toContain(`<h1 class="page-title" id="${PAGE_TITLE_ID}" tabindex="-1">${PAGE_FAILED_TITLE}</h1>`)
+    expect(h).toContain('data-page-back=""')
+    expect(h).toContain('<div class="page-failed" role="alert">')
+    expect(text(h)).toContain(PAGE_FAILED)
+    expect(text(h)).toContain(PAGE_RETRY)
+    expect(text(h)).toContain(NOT_ALL_CLEAR)
+    expect(text(h)).not.toMatch(/\bsafe\b|low risk|FireTrace/i)
+  })
+
+  it('"Try again" clears the error and draws the page again', () => {
+    const boundary = new PageContent({ page: 'scorecard' })
+    const states: unknown[] = []
+    boundary.setState = ((patch: unknown) => states.push(patch)) as typeof boundary.setState
+    boundary.retry()
+    expect(states).toEqual([{ failed: false }])
+    const failed = PageFailed({ onRetry: boundary.retry })
+    expect(isValidElement(failed)).toBe(true)
+    // without an error the page itself renders (inside Suspense: its loading frame until its module is in)
+    const t = text(html(boundary.render() as ReturnType<typeof createElement>))
+    expect(t).toMatch(/Loading this page…|Tests of past forecasts/)
+    expect(t).not.toContain(PAGE_FAILED)
+  })
+
+  it('a module that failed to load is fetched again next time (React.lazy keeps a failure for good)', async () => {
+    const before = PAGES.glossary
+    try {
+      let tries = 0
+      const load = pageLoader('glossary', () => (++tries === 1 ? Promise.reject(new Error('Failed to fetch dynamically imported module')) : Promise.resolve({ default: () => null })))
+      await expect(load()).rejects.toThrow('Failed to fetch')
+      expect(PAGES.glossary).not.toBe(before)
+      await expect(load()).resolves.toHaveProperty('default')
+      expect(tries).toBe(2)
+    } finally {
+      PAGES.glossary = before
     }
   })
 })

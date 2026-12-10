@@ -127,7 +127,7 @@ export function Header() {
               <AnalysisMenu />
               <ShareButton />
               <SettingsMenu />
-              <AppMenu className="fx-tool" />
+              <AppMenu className="fx-tool fx-more" />
               <IconPill icon={<Minimize2 size={15} />} label="Hide panels (H)" className="fx-tool fx-hide" onClick={() => useStore.getState().setPanelsCollapsed(true)} />
             </nav>
           </>

@@ -93,15 +93,22 @@ fake ports, `registerEventPort` ordering and `switchOptions`.
   **through a portal on `document.body`** as `div.page-layer[role=dialog][aria-modal=true][aria-labelledby=page-title]`.
   Keys on the page never reach the app's window shortcuts (`stopPropagation`); Esc closes (not over an open
   `.popover`, not when a control inside already used it: `preventDefault`); Tab / Shift+Tab wrap inside the page.
+  Review fixes (docs/redesign/reviews-7/web-foundations.md "Fixes"): the layer is keyed by the page (a page opened over
+  a page starts at its top, R6); `PageContent` is the page's error boundary (a page whose module cannot be fetched, or
+  that throws while drawing, shows `PageFailed`: "Could not open this page" with "Try again" in the usual frame, and the
+  app stays mounted, R2); the layer ends with `div.page-toasts`, a zero-height sticky strip holding the app's toast
+  stack (`Toasts` from `ui/Overlays.tsx`), so toasts show, are read out and can be closed while a page is open (R3).
 - `PageFrame.tsx` `PageFrame({ title, subtitle?, children })`: sticky 52 px header, 44 px back button ("Back to the
   map", "Back to 3D" in Forensic, "Back" on phones with the full words as its accessible name), the title as
   `h1#page-title` (tabindex -1, focused on mount), body max 880 px with 16 px gutters on phones, footer with the two
   fixed lines (`FixedCopy variant="pill"` + "Not an all-clear. Follow local officials.").
-- `pages.ts` `PAGES: Record<PageId, lazy(...)>`; `pageText.ts` (`PAGE_TITLE_ID`, `backLabel`, `BACK_SHORT`,
-  `BACK_TIP`); `focus.ts` (`pageKeyAction`, `nextTabIndex`, `focusables`, `countBefore`, `trapTab`, `restoreFocus`,
+- `pages.ts` `PAGES: Record<PageId, lazy(...)>` (each through `pageLoader(id, load)`: a module that failed to load
+  gets a fresh lazy entry, so the next open or "Try again" fetches it again); `pageText.ts` (`PAGE_TITLE_ID`,
+  `backLabel`, `BACK_SHORT`, `BACK_TIP`, `PAGE_FAILED_TITLE`, `PAGE_FAILED`, `PAGE_RETRY`); `focus.ts` (`pageKeyAction`, `nextTabIndex`, `focusables`, `countBefore`, `trapTab`, `restoreFocus`,
   `inertApp`, `APP_ROOT_ID`, `OPENER_FALLBACK = '[data-app-menu-trigger]'`).
-- `styles/page.css`: the layer at `--z-popover` (a popover opened from the page, toasts and tooltips stay above it); a
-  short fade-and-rise only under `prefers-reduced-motion: no-preference`.
+- `styles/page.css`: the layer at `--z-popover` (a popover opened from the page and tooltips stay above it; the app's
+  own toasts sit inside `#root`, under the layer, hence the layer's `.page-toasts` copy); a short fade-and-rise only
+  under `prefers-reduced-motion: no-preference`.
 - **Each page renders its own `PageFrame` with its title** (the lazy default export takes no props), so PageHost wraps
   the page in the dialog layer, not in the frame. While the page module loads, a frame titled "Loading…" shows.
 
@@ -135,6 +142,18 @@ fake ports, `registerEventPort` ordering and `switchOptions`.
   button). When every item renders nothing, the menu shows `APP_MENU_EMPTY` "Nothing to show here yet." (CSS hides it
   as soon as one item renders).
 - `ui/menu/appMenuState.ts` `useAppMenu { panel: 'data-health' | null, openPanel(panel), closePanel() }`.
+- Review fixes (docs/redesign/reviews-7/web-foundations.md "Fixes"):
+  - keyboard (R5): opening the menu moves focus to its first control (else to the menu box `div.app-menu`, tabindex
+    -1); Esc closes it with focus back on the button; Shift+Tab before the first control closes it and focuses the
+    button; Tab after the last control closes it and focuses the control after the button (the popover is at the end
+    of the page, so the menu reads as if it came right after its button). Helpers in `appMenuState.ts`:
+    `menuFocusTarget`, `returnFocusOnClose`, `closesOnFocusOut`, `menuTabExit`, `nextOutside`. **Slot owners: make
+    each item a real control (`button.app-menu-item` or `a.app-menu-item`), so Tab and the first-item focus find it.**
+  - Public's tip is `APP_MENU_TIP_PUBLIC` "Words explained, data sources and freshness, and a link to this view" (no
+    scorecard in Public, D9; R7); Command and Forensic keep `APP_MENU_TIP`.
+  - Forensic phones (R4): in both Forensic bars the button takes the bar's 34 px tool size with the 44 px `::before`
+    touch target the other tools have; in the fire bar (`ui/Header.tsx`, class `fx-tool fx-more`) it moves to the
+    second row, left of "Hide panels", from 341 to 760 px wide, so the fire's name keeps its room.
 - Item markup for the slot owners (styles in `styles/appmenu.css`):
   `button.app-menu-item > svg.app-menu-item-icon + span.app-menu-item-text > span.app-menu-item-label +
   span.app-menu-item-sub` (44 px tall rows).
@@ -153,6 +172,8 @@ fake ports, `registerEventPort` ordering and `switchOptions`.
   the map workspace only), so it runs in the map and in Forensic as §5.3 asks.
 - Phone size: the button is at least 40 × 40 px; in the overview and the Public fire view every bar button is 44 px
   (`styles/view-public.css`, brief 4 decision h) and the "More" button follows them.
+- Forensic phones (review fix R4): 34 px like the bar's other tools, with the same 44 px touch target (PLAN-7 §5.6
+  asks for a 40 px pill; the orchestrator confirms this exception).
 
 ## Screenshots (`docs/redesign/shots-7/web-foundations/`)
 

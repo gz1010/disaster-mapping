@@ -1,7 +1,9 @@
 /* Full pages over the app (brief 7, PLAN-7 §5.2 and §5.6; ui/page/PageHost.tsx, PageFrame.tsx).
    The layer covers the whole window at --z-popover: a popover opened from the page (appended later to body) stacks
-   above it, and so do toasts and tooltips. The header is sticky (52 px) with a 44 px back button; the body is at most
-   880 px wide with 16 px side gutters on phones and never scrolls sideways (a wide table scrolls inside its own box).
+   above it, and so do tooltips. The app's toasts sit inside #root, under the layer, so the layer shows its own copy of
+   the toast stack, held at its bottom edge (.page-toasts, review R3). The header is sticky (52 px) with a 44 px back
+   button; the body is at most 880 px wide with 16 px side gutters on phones and never scrolls sideways (a wide table
+   scrolls inside its own box).
    The page slides in a little and fades, only when the reader has not asked for reduced motion. */
 
 .page-layer {
@@ -109,6 +111,61 @@
   gap: 8px;
   margin: 0;
   color: var(--text-3);
+}
+
+/* a page that could not open (review R2): one plain line and "Try again" */
+.page-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 560px;
+}
+
+.page-failed p {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.page-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 16px 0 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: 500 13px / 1 var(--font-ui);
+  cursor: pointer;
+}
+
+.page-retry:hover {
+  background: var(--surface-3);
+  border-color: var(--hairline-strong);
+}
+
+.page-retry:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* The toast stack on a page (review R3): a zero-height strip after the frame (which is at least as tall as the layer),
+   held at the layer's bottom edge while the page scrolls; the toasts stand 16 px above that edge. It adds no scroll
+   height and takes no clicks except on the toasts themselves. */
+.page-toasts {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  height: 0;
+  pointer-events: none;
+}
+
+.page-toasts > .toasts {
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
 }
 
 .page-foot {

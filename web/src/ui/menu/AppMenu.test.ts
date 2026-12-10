@@ -9,7 +9,7 @@ import { DataHealthPanel } from '../health/DataHealthPanel'
 import { ExactViewSync } from '../share/ExactViewSync'
 import { SharedViewBanner } from '../share/SharedViewBanner'
 import { restoreSsrState, ssrState } from '../ssr.testutil'
-import { APP_MENU_LABEL, APP_MENU_TIP, AppMenu } from './AppMenu'
+import { APP_MENU_LABEL, APP_MENU_TIP, APP_MENU_TIP_PUBLIC, AppMenu } from './AppMenu'
 import { useAppMenu } from './appMenuState'
 import { DataHealthItem } from './DataHealthItem'
 import { GlossaryItem } from './GlossaryItem'
@@ -26,6 +26,7 @@ afterEach(() => {
 
 describe('AppMenu', () => {
   it('is one round button named "More: words, records, sources and links", with its tip, closed at first', () => {
+    ssrState(useWorkspace, { workspace: 'map', preset: 'command' })
     const h = html(createElement(AppMenu))
     expect(h).toMatch(/^<button type="button" class="tb-icon app-menu-btn" aria-expanded="false"/)
     expect(h).toContain(`data-tip="${APP_MENU_TIP}"`)
@@ -36,7 +37,23 @@ describe('AppMenu', () => {
     expect(h).not.toContain('app-menu-pop')
   })
 
-  it('takes the Forensic tool style', () => {
+  it("Public's tip does not promise the scorecard, which Public does not have (D9, review R7)", () => {
+    ssrState(useWorkspace, { workspace: 'map', preset: 'public' })
+    let h = html(createElement(AppMenu))
+    expect(h).toContain(`data-tip="${APP_MENU_TIP_PUBLIC}"`)
+    expect(APP_MENU_TIP_PUBLIC).not.toMatch(/forecasts did|scorecard/i)
+    restoreSsrState()
+    // Command and Forensic keep the full tip (their menus hold the scorecard)
+    ssrState(useWorkspace, { workspace: 'map', preset: 'command' })
+    expect(html(createElement(AppMenu))).toContain(`data-tip="${APP_MENU_TIP}"`)
+    restoreSsrState()
+    ssrState(useWorkspace, { workspace: 'forensic', preset: 'public' })
+    h = html(createElement(AppMenu))
+    expect(h).toContain(`data-tip="${APP_MENU_TIP}"`)
+  })
+
+  it('takes the Forensic tool style; in the fire bar it is marked for the second row on phones (review R4)', () => {
+    expect(html(createElement(AppMenu, { className: 'fx-tool fx-more' }))).toContain('class="tb-icon app-menu-btn fx-tool fx-more"')
     expect(html(createElement(AppMenu, { className: 'fx-tool' }))).toContain('class="tb-icon app-menu-btn fx-tool"')
   })
 })

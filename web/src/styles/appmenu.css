@@ -1,5 +1,8 @@
 /* The "More" menu (brief 7, PLAN-7 §5.3 and §5.6; ui/menu/AppMenu.tsx). The button is a top-bar IconPill
-   (styles/topbar.css .tb-icon); on phones it is at least 40 x 40 px (44 px where the view grows every bar button).
+   (styles/topbar.css .tb-icon); on phones it is at least 40 x 40 px (44 px where the view grows every bar button),
+   except in Forensic's bars, where it takes the bar's own 34 px tool size with the 44 px touch target the other tools
+   have (a transparent ::before, styles/forensic-narrow.css), and in the Forensic fire bar it sits in the second row,
+   left of "Hide panels", so the fire's name keeps its room (review R4).
    The popover is 320 px wide, at most 100vw - 32 px.
    Items (the slot files ui/menu/*Item.tsx) share these classes:
      <button class="app-menu-item">
@@ -21,6 +24,16 @@
   display: flex;
   flex-direction: column;
   padding: 6px;
+}
+
+/* the menu box takes focus when the menu opens with no item in it (review R5) */
+.app-menu:focus {
+  outline: none;
+}
+
+.app-menu:focus-visible {
+  border-radius: var(--radius-sm);
+  box-shadow: var(--focus-ring);
 }
 
 .app-menu-items {
@@ -97,5 +110,21 @@
   .tb-icon.app-menu-btn {
     min-width: 40px;
     min-height: 40px;
+  }
+
+  .app .fx-bar .tb-icon.app-menu-btn.fx-tool {
+    min-width: 0;
+    min-height: 0;
+  }
+}
+
+/* Forensic fire bar on phones wide enough for the second row (the view pill on its left needs about 240 px): the More
+   button stands left of "Hide panels" (forensic-narrow.css .fx-hide), 12 px apart, so their 46 px touch targets do not
+   overlap. Below 341 px it stays in the first row. */
+@media (min-width: 341px) and (max-width: 760px) {
+  .app .fx-bar .tb-icon.app-menu-btn.fx-more {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 46px;
   }
 }

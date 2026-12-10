@@ -14,3 +14,9 @@ export function backLabel(workspace: Workspace): string {
 export const BACK_SHORT = 'Back'
 
 export const BACK_TIP = 'Close this page (Esc). The view behind it is kept as it was.'
+
+/** A page that could not load or show (its module failed to download, or it failed while drawing; review R2): the
+ *  frame stays with its back button and the fixed lines, and the view behind it is untouched. */
+export const PAGE_FAILED_TITLE = 'Could not open this page'
+export const PAGE_FAILED = 'This page could not be opened just now. Try again, or go back. If it still does not open, reload this browser tab.'
+export const PAGE_RETRY = 'Try again'
