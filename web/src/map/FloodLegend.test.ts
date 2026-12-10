@@ -30,6 +30,9 @@ function render(variant: 'chips' | 'panel', extra: Record<string, unknown>) {
 
 afterEach(() => restoreSsrState())
 
+/** The visible words (brief 7: a chip's glossary words are dotted links, so its text is split by tags). */
+const words = (html: string) => html.replace(/<[^>]+>/g, '')
+
 describe('Command layer states (WFC-R9)', () => {
   it('extraLayerState: drawn, empty, unavailable (answer or request), checking', () => {
     expect(extraLayerState(ans(cat()))).toBe('drawn')
@@ -44,16 +47,16 @@ describe('Command layer states (WFC-R9)', () => {
     const past = { ...MODEL_UNAVAILABLE(), status: 'not_available_for_past_dates', reason: 'National Water Model output is not kept here for past dates.' } as never
     expect(extraLayerState(ans(past))).toBe('past')
     const html = render('chips', { model: ans(past) })
-    expect(html).toContain(`${FLOOD_COMMAND.chipModel} · ${FLOOD_COMMAND.chipPast}`)
+    expect(words(html)).toContain(`${FLOOD_COMMAND.chipModel} · ${FLOOD_COMMAND.chipPast}`)
     expect(html).not.toContain(FLOOD_COMMAND.chipUnavailable)
   })
 
   it('chips: a failed or empty layer says so on its chip', () => {
     const html = render('chips', { catfim: ans(null, 'HTTP 503'), model: ans(MODEL_UNAVAILABLE()) })
-    expect(html).toContain(`${FLOOD_COMMAND.chipCatfim} · ${FLOOD_COMMAND.chipUnavailable}`)
-    expect(html).toContain(`${FLOOD_COMMAND.chipModel} · ${FLOOD_COMMAND.chipUnavailable}`)
+    expect(words(html)).toContain(`${FLOOD_COMMAND.chipCatfim} · ${FLOOD_COMMAND.chipUnavailable}`)
+    expect(words(html)).toContain(`${FLOOD_COMMAND.chipModel} · ${FLOOD_COMMAND.chipUnavailable}`)
     const empty = render('chips', { catfim: ans({ ...cat(), features: { type: 'FeatureCollection', features: [] } }) })
-    expect(empty).toContain(`${FLOOD_COMMAND.chipCatfim} · ${FLOOD_COMMAND.chipNone}`)
+    expect(words(empty)).toContain(`${FLOOD_COMMAND.chipCatfim} · ${FLOOD_COMMAND.chipNone}`)
     const drawn = render('chips', { catfim: ans(cat()) })
     expect(drawn).toContain(`>${FLOOD_COMMAND.chipCatfim}<`)
   })

@@ -13,6 +13,9 @@
 // Brief 6 (web-flood-playback, declared edit): the satellite chip and key follow the chart's handle (the pass the map
 // draws, its own date; useSatelliteAtHandle, always now in Public); at a past step the chips of the layers that are
 // products of now (forecast area, FEMA, category map, model) say "now" with their own time (review WFP-R6).
+// Brief 7 (web-glossary-cards, PLAN-7 §6.5): each layer's chip or row has its "i" card (ui/layerinfo/: Is / Is not / How
+// old, ending with the layer's own date when the legend has it; one for the four gauge diamonds, after the last) and
+// its glossary words dotted. The flood markers, groups and "No satellite view" have no card of their own.
 import { ChevronDown, Info } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { openFloodSummary, useFlood } from '../state/flood'
@@ -51,6 +54,9 @@ import {
 import { nationalGaugesDown, useNationalGauges } from './floodGaugeStatus'
 import { ScaleBar } from './MapAttribution'
 import type { GaugeTone } from './floodStyle'
+import { withTerms } from '../ui/glossary/withTerms'
+import { LayerInfoButton } from '../ui/layerinfo/LayerInfoButton'
+import type { LayerInfoKey } from '../ui/layerinfo/layerInfoKeys'
 import '../styles/flood-overview.css'
 
 export type FloodLegendVariant = 'row' | 'chips' | 'key' | 'panel'
@@ -66,18 +72,30 @@ function Sw({ kind }: { kind: string }) {
   return <span className={`fxo-sw fxo-sw-${kind}`} aria-hidden="true" />
 }
 
-function Row({ sw, children, title }: { sw: string; children: ReactNode; title?: string }) {
+/** A chip's "i" card: the layer's card key, its name (the card's title) and its own date when known. */
+interface ChipInfo {
+  layer: LayerInfoKey
+  label: string
+  shown?: string | null
+}
+
+function ChipInfoButton({ info }: { info?: ChipInfo }) {
+  return info ? <LayerInfoButton layer={info.layer} label={info.label} shown={info.shown} /> : null
+}
+
+function Row({ sw, children, title, info }: { sw: string; children: ReactNode; title?: string; info?: ChipInfo }) {
   return (
     <li title={title}>
       <Sw kind={sw} />
-      <span>{children}</span>
+      <span>{info && typeof children === 'string' ? withTerms(children) : children}</span>
+      <ChipInfoButton info={info} />
     </li>
   )
 }
 
 /** A Command layer's chip with its state while on (review WFC-R9): its label when drawn, "none here", "could not be
  *  loaded" (amber, the reason in its tooltip) or "checking". */
-function LayerChip({ sw, label, state, tip }: { sw: string; label: string; state: ExtraLayerState; tip?: string }) {
+function LayerChip({ sw, label, state, tip, info }: { sw: string; label: string; state: ExtraLayerState; tip?: string; info?: ChipInfo }) {
   const word =
     state === 'empty'
       ? FLOOD_COMMAND.chipNone
@@ -92,9 +110,10 @@ function LayerChip({ sw, label, state, tip }: { sw: string; label: string; state
     <li className={state === 'unavailable' ? 'cfv-chip-warn' : state === 'drawn' ? undefined : 'cfv-chip-quiet'} title={tip}>
       <span className={`ffk-sw ${sw}`} aria-hidden="true" />
       <span>
-        {label}
+        {withTerms(label)}
         {word && ` · ${word}`}
       </span>
+      <ChipInfoButton info={info} />
     </li>
   )
 }
@@ -160,7 +179,8 @@ export function FloodLegend({ variant = 'row' }: { variant?: FloodLegendVariant 
       {layers.satellite && (
         <li>
           <span className="ffk-sw ffk-sw-sat" aria-hidden="true" />
-          <span>{granule && view.satellite?.measured ? fillCopy(FLOOD_COMMAND.chipSatellite, { date: fmtDayDate(granule.acquired_ms, zone) }) : FLOOD_COMMAND.chipSatelliteNone}</span>
+          <span>{withTerms(granule && view.satellite?.measured ? fillCopy(FLOOD_COMMAND.chipSatellite, { date: fmtDayDate(granule.acquired_ms, zone) }) : FLOOD_COMMAND.chipSatelliteNone)}</span>
+          <ChipInfoButton info={{ layer: 'satellite', label: FLOOD_PUBLIC.layerSatellite, shown: granule && view.satellite?.measured ? fmtDayDate(granule.acquired_ms, zone) : null }} />
         </li>
       )}
       {layers.satellite && granule && view.satellite?.measured && (
@@ -173,20 +193,22 @@ export function FloodLegend({ variant = 'row' }: { variant?: FloodLegendVariant 
         <li>
           <span className="ffk-sw ffk-sw-forecast" aria-hidden="true" />
           <span>
-            {FLOOD_COMMAND.chipForecast}
+            {withTerms(FLOOD_COMMAND.chipForecast)}
             {fimNowTag}
           </span>
+          <ChipInfoButton info={{ layer: 'forecastArea', label: FLOOD_PUBLIC.layerForecast, shown: fimIssuedMs != null ? fmtDayDate(fimIssuedMs, zone) : null }} />
         </li>
       )}
       {layers.warnings && (
         <li>
           <span className="ffk-sw ffk-sw-warning" aria-hidden="true" />
-          <span>{FLOOD_COMMAND.chipWarning}</span>
+          <span>{withTerms(FLOOD_COMMAND.chipWarning)}</span>
+          <ChipInfoButton info={{ layer: 'warnings', label: FLOOD_PUBLIC.layerWarnings }} />
         </li>
       )}
       {layers.gauges &&
-        DIAMONDS.map((d) => (
-          <Row key={d.tone} sw={`diamond-${d.tone}`} title={`River gauge: ${d.label}`}>
+        DIAMONDS.map((d, i) => (
+          <Row key={d.tone} sw={`diamond-${d.tone}`} title={`River gauge: ${d.label}`} info={i === DIAMONDS.length - 1 ? { layer: 'gauges', label: FLOOD_PUBLIC.layerGauges } : undefined}>
             {d.label.replace(' (NWS)', '').replace(' flooding', '').replace(' stage', '')}
           </Row>
         ))}
@@ -194,18 +216,38 @@ export function FloodLegend({ variant = 'row' }: { variant?: FloodLegendVariant 
         <li>
           <span className="ffk-sw ffk-sw-floodplain" aria-hidden="true" />
           <span>
-            {FLOOD_COMMAND.chipFloodplain}
+            {withTerms(FLOOD_COMMAND.chipFloodplain)}
             {nowTag}
           </span>
+          <ChipInfoButton info={{ layer: 'floodplain', label: FLOOD_PUBLIC.layerFloodplain }} />
         </li>
       )}
-      {layers.catfim && <LayerChip sw="cfv-sw-catfim" label={FLOOD_COMMAND.chipCatfim + nowTag} state={st.catfim} tip={extraLayerReason(extraAns.catfim) ?? (st.catfim === 'empty' ? catfimNone : undefined)} />}
-      {layers.model && <LayerChip sw="cfv-sw-model" label={FLOOD_COMMAND.chipModel + nowTag} state={st.model} tip={extraLayerReason(extraAns.model) ?? undefined} />}
-      {layers.modelHighFlow && <LayerChip sw="cfv-sw-highflow" label={FLOOD_COMMAND.chipHighFlow + nowTag} state={st.highFlow} tip={extraLayerReason(extraAns.highFlow) ?? undefined} />}
+      {layers.catfim && (
+        <LayerChip
+          sw="cfv-sw-catfim"
+          label={FLOOD_COMMAND.chipCatfim + nowTag}
+          state={st.catfim}
+          tip={extraLayerReason(extraAns.catfim) ?? (st.catfim === 'empty' ? catfimNone : undefined)}
+          info={{ layer: 'catfim', label: FLOOD_PUBLIC.layerCatfim }}
+        />
+      )}
+      {layers.model && (
+        <LayerChip sw="cfv-sw-model" label={FLOOD_COMMAND.chipModel + nowTag} state={st.model} tip={extraLayerReason(extraAns.model) ?? undefined} info={{ layer: 'model', label: FLOOD_PUBLIC.layerModel }} />
+      )}
+      {layers.modelHighFlow && (
+        <LayerChip
+          sw="cfv-sw-highflow"
+          label={FLOOD_COMMAND.chipHighFlow + nowTag}
+          state={st.highFlow}
+          tip={extraLayerReason(extraAns.highFlow) ?? undefined}
+          info={{ layer: 'modelHighFlow', label: FLOOD_COMMAND.layerHighFlow }}
+        />
+      )}
       {hasSel && (
         <li>
           <span className="fxm-sw fxm-sw-selection" aria-hidden="true" />
           <span>{FLOOD_COMMAND.chipSelected}</span>
+          <ChipInfoButton info={{ layer: 'selection', label: FLOOD_COMMAND.chipSelected }} />
         </li>
       )}
     </ul>
@@ -219,12 +261,16 @@ export function FloodLegend({ variant = 'row' }: { variant?: FloodLegendVariant 
       <Row sw="flood-group" title={FLOOD_OVERVIEW.legendGroupTip}>
         Group <span className="fxm-legend-mono fxo-legend-mono">N FLOODS</span>
       </Row>
-      {DIAMONDS.map((d) => (
-        <Row key={d.tone} sw={`diamond-${d.tone}`} title={`River gauge: ${d.label}`}>
+      {DIAMONDS.map((d, i) => (
+        <Row key={d.tone} sw={`diamond-${d.tone}`} title={`River gauge: ${d.label}`} info={i === DIAMONDS.length - 1 ? { layer: 'gauges', label: FLOOD_OVERVIEW.layersGauges } : undefined}>
           {d.label.replace(' (NWS)', '')}
         </Row>
       ))}
-      {floodOpen && <Row sw="warning">{FLOOD_OVERVIEW.legendWarningArea}</Row>}
+      {floodOpen && (
+        <Row sw="warning" info={{ layer: 'warnings', label: FLOOD_PUBLIC.layerWarnings }}>
+          {FLOOD_OVERVIEW.legendWarningArea}
+        </Row>
+      )}
       {gaugesDown && (
         <li className="fxm-legend-absence fxo-legend-warn" role="note">
           <span>{FLOOD_OVERVIEW.nationalGaugesDown}</span>

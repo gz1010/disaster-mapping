@@ -1,6 +1,9 @@
 // Layers tab (SPEC 9.4): grouped Base / Fire / Parametric / Live & Atmosphere. Each row: checkbox, swatch, label,
 // opacity slider and %. Unavailable layers are greyed with a tooltip explaining why. Compact legends appear under
 // visible layers whose colours carry meaning (forecast probability, fuels, detections).
+// Brief 7 (web-glossary-cards, PLAN-7 §6.5): each row's "i" card (ui/layerinfo/) at the end of its name column, and the
+// name's glossary word dotted while the layer is available (a tip only: the click stays the row's toggle; an
+// unavailable row keeps its reason as the whole name's tip).
 import { Eye, EyeOff, Plane, RotateCcw } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
@@ -9,6 +12,9 @@ import { fmtNumber } from '../lib/format'
 import { FUEL_GROUP_COLORS, FUEL_GROUP_NAMES, type FuelGroup } from '../lib/fuels'
 import { DEFAULT_LAYERS, useStore, type LayerKey, type VisualStyle } from '../state/store'
 import { Checkbox, Slider } from './controls'
+import { TermText } from './glossary/TermText'
+import { LayerInfoButton } from './layerinfo/LayerInfoButton'
+import { FORENSIC_LAYER_INFO } from './layerinfo/layerInfoKeys'
 
 interface LayerDef {
   key: LayerKey
@@ -211,10 +217,13 @@ function LayerRow({ def, ctx, visible, opacity }: { def: LayerDef; ctx: Ctx; vis
         <span className={`sw sw-${def.key}`} aria-hidden>
           {def.icon}
         </span>
-        <button type="button" className="lrow-label" disabled={disabled} data-tip={tip} onClick={() => st().toggleLayer(def.key)}>
-          <span className="ellipsis">{def.label}</span>
-          {m && <span className="lrow-meta mono">{m}</span>}
-        </button>
+        <span className="lrow-name">
+          <button type="button" className="lrow-label" disabled={disabled} data-tip={tip} onClick={() => st().toggleLayer(def.key)}>
+            <span className="ellipsis">{disabled ? def.label : <TermText text={def.label} inControl />}</span>
+            {m && <span className="lrow-meta mono">{m}</span>}
+          </button>
+          <LayerInfoButton layer={FORENSIC_LAYER_INFO[def.key]} label={def.label} />
+        </span>
         <Slider
           className="lrow-slider"
           label={`${def.label} opacity`}

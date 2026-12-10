@@ -5,6 +5,8 @@
 // Disaster Mapping has not prepared: "No mapped perimeter yet · reported location (<issuer>)"; prepared without a perimeter:
 // "No perimeter published yet" (the burned-area estimate is not put in its place). "Legend details" opens the map
 // legend's details for this view (map/MapLegend.tsx variant "key").
+// Brief 7 (web-glossary-cards, PLAN-7 §6.5, §5.5): the perimeter item has its "i" card (ui/layerinfo/: Is / Is not /
+// How old, ending with the perimeter's own time) and its glossary words dotted.
 import { useShallow } from 'zustand/react/shallow'
 import { ScaleBar } from '../../map/MapAttribution'
 import { MapLegend } from '../../map/MapLegend'
@@ -14,6 +16,10 @@ import { useTimeFormat } from '../../state/timeZone'
 import { useWorkspace } from '../../state/workspace'
 import { useNow } from '../hooks'
 import { NO_PERIMETER, perimeterKey } from './fireView'
+import { withTerms } from '../glossary/withTerms'
+import { LayerInfoButton } from '../layerinfo/LayerInfoButton'
+
+const PERIMETER_CARD = 'Latest perimeter'
 
 export function FireKey({ details = true }: { details?: boolean }) {
   const s = useStore(
@@ -41,7 +47,7 @@ export function FireKey({ details = true }: { details?: boolean }) {
       <span className="pfv-key-item">
         <span className="fxm-sw fxm-sw-fire-area" aria-hidden="true" />
         <span className="pfv-key-text" data-tip={`Latest perimeter: ${k.source}`}>
-          {k.text}
+          {withTerms(k.text)}
           {!perimetersOn && <span className="pfv-key-off"> (hidden in Layers)</span>} <span className="pfv-key-time">· {k.time}</span>
           {k.age && <span className="pfv-key-time"> ({k.age})</span>}
           {k.stale && (
@@ -50,22 +56,23 @@ export function FireKey({ details = true }: { details?: boolean }) {
             </span>
           )}
         </span>
+        <LayerInfoButton layer="perimeters" label={PERIMETER_CARD} shown={k.time} />
       </span>
     )
   else if (s.ready)
     body = (
       <span className="pfv-key-item">
         <span className="fxm-sw fxm-sw-reported" aria-hidden="true" />
-        <span className="pfv-key-text">{NO_PERIMETER}</span>
+        <span className="pfv-key-text">{withTerms(NO_PERIMETER)}</span>
+        <LayerInfoButton layer="perimeters" label={PERIMETER_CARD} />
       </span>
     )
   else if (s.hasSummary && !s.loading)
     body = (
       <span className="pfv-key-item">
         <span className="fxm-sw fxm-sw-reported" aria-hidden="true" />
-        <span className="pfv-key-text">
-          No mapped perimeter yet · reported location{s.issuer ? ` (${s.issuer})` : ''}
-        </span>
+        <span className="pfv-key-text">{withTerms(`No mapped perimeter yet · reported location${s.issuer ? ` (${s.issuer})` : ''}`)}</span>
+        <LayerInfoButton layer="perimeters" label={PERIMETER_CARD} />
       </span>
     )
   else

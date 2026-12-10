@@ -1,0 +1,333 @@
+/* Layer "i" cards (brief 7, PLAN-7 §6.5 "Layer cards", §7.4; ui/layerinfo/LayerInfoButton.tsx, LayerInfoCard.tsx).
+   The "i" is a small grey button after a row's name; its card is the shared popover on wide screens and a bottom sheet
+   on phones. No new colours: greys only (never green), the app's focus ring. The sheet slides up only when the reader
+   has not asked for reduced motion (theme.css also shortens every animation under reduce). */
+
+/* ------------------------------------------------------------------------------------------------ the "i" */
+.li-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin: -3px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-3);
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.li-btn:hover,
+.li-btn.is-open {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.li-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring, 0 0 0 2px rgba(240, 240, 240, 0.6));
+}
+
+/* touch screens: a bigger target, still inside the row's height */
+@media (pointer: coarse) {
+  .li-btn {
+    width: 32px;
+    height: 32px;
+    margin: -8px -4px;
+  }
+}
+
+/* map legend chips (map/MapLegend.tsx, map/FloodLegend.tsx): the "i" after the chip's words */
+.fxm-legend-row > li > .li-btn {
+  margin-left: -2px;
+}
+
+/* Public map keys (ui/public/FireKey.tsx, FloodKey.tsx) */
+.pfv-key-item > .li-btn {
+  margin-left: -4px;
+}
+
+/* Public / Command layer rows (ui/shell/LayersPanel.tsx, FloodLayersPanel.tsx): the row's label, then the "i" outside
+   it (a click on the "i" never toggles the layer) */
+.li-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.li-row > .mw-check-row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.li-row > .li-btn {
+  margin: 6px 2px 0 0;
+}
+
+/* Forensic layer rows (ui/LayersTab.tsx, forensic-flood/FloodLayersTab.tsx): the row's name column holds its toggle
+   (the name, filling the column) and the "i" at its end, so the "i"s line up and the slider and % keep their widths */
+.lrow-name {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 100%;
+}
+
+.lrow-name > .lrow-label {
+  flex: 1 1 auto;
+}
+
+.lrow-name > .li-btn {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+
+.lrow.is-unavailable .lrow-name > .li-btn {
+  opacity: 0.7;
+}
+
+/* ------------------------------------------------------------------------------------------------ the card */
+.popover.li-card {
+  padding: 0;
+  color: var(--text-body);
+  font-family: var(--font-ui);
+}
+
+.li-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 14px;
+}
+
+.li-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.li-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 2px 0 0;
+  color: var(--text);
+  font: 600 14px / 1.3 var(--font-ui);
+  overflow-wrap: anywhere;
+}
+
+/* the title takes focus when the card opens (so a screen reader says the layer's name first); it is not a control, so
+   it shows no focus ring (the Tab order starts at the close button) */
+.li-title:focus,
+.li-title:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.li-close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: -4px -6px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.li-close:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.li-close:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring, 0 0 0 2px rgba(240, 240, 240, 0.6));
+}
+
+.li-tab-one {
+  margin: 0;
+  color: var(--text-3);
+  font: 600 10.5px / 1.2 var(--font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.li-tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.li-tab {
+  min-height: 30px;
+  margin-bottom: -1px;
+  padding: 4px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-3);
+  font: 500 12px / 1.2 var(--font-ui);
+  cursor: pointer;
+}
+
+.li-tab[aria-selected='true'] {
+  border-bottom-color: var(--text-2);
+  color: var(--text);
+}
+
+.li-tab:focus-visible {
+  outline: none;
+  border-radius: var(--radius-xs);
+  box-shadow: var(--focus-ring, 0 0 0 2px rgba(240, 240, 240, 0.6));
+}
+
+.li-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+
+.li-line {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+}
+
+.li-line dt {
+  color: var(--text-3);
+  font: 600 10.5px / 1.4 var(--font-ui);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.li-line dd {
+  margin: 0;
+  color: var(--text-body);
+  font: 400 13px / 1.45 var(--font-ui);
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------------------------------------------ phones: a sheet */
+.li-sheet-layer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-popover);
+}
+
+.li-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.popover.li-sheet {
+  position: absolute;
+  top: auto;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  max-height: min(72vh, 560px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-bottom: 0;
+  border-radius: 14px 14px 0 0;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  animation: none;
+}
+
+.li-handle {
+  display: block;
+  width: 36px;
+  height: 4px;
+  margin: 8px auto 0;
+  border-radius: 2px;
+  background: var(--hairline-strong);
+}
+
+.li-sheet .li-body {
+  gap: 10px;
+  padding: 10px 16px 18px;
+}
+
+.li-sheet .li-title {
+  font-size: 15px;
+}
+
+/* a 44 px close target on phones */
+.li-sheet .li-close {
+  width: 44px;
+  height: 44px;
+  margin: -10px -12px -6px 0;
+}
+
+.li-sheet .li-line dd {
+  font-size: 14px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .popover.li-sheet {
+    animation: li-sheet-up 0.18s var(--ease, ease-out);
+  }
+
+  .li-backdrop {
+    animation: li-fade 0.18s ease-out;
+  }
+}
+
+@keyframes li-sheet-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+
+@keyframes li-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* the row's own word in the glossary ("Words explained: Perimeter ›") */
+.li-more {
+  margin: 2px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline-soft);
+  font: 500 12px / 1.3 var(--font-ui);
+}
+
+.li-more a {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: var(--hairline-strong);
+  text-underline-offset: 3px;
+}
+
+.li-more a:hover {
+  text-decoration-color: currentColor;
+}
+
+.li-more a:focus-visible {
+  outline: none;
+  border-radius: 2px;
+  box-shadow: var(--focus-ring, 0 0 0 2px rgba(240, 240, 240, 0.6));
+}
+
+.li-sheet .li-more a {
+  display: inline-block;
+  padding: 10px 0;
+  font-size: 13px;
+}

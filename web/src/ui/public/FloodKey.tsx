@@ -5,6 +5,9 @@
 // parts, "NWS forecast flooded area · issued 10:20 AM", "Main channel", "NWS warning area" and, when switched on, "FEMA
 // 1% annual-chance floodplain · effective {date}". Without the NASA login the key says "No radar images: NASA login not
 // set up". The fire key's shape (ui/public/FireKey.tsx).
+// Brief 7 (web-glossary-cards, PLAN-7 §6.5, §5.5): each layer's item has its "i" card (ui/layerinfo/: Is / Is not / How
+// old, ending with the layer's own time when the item has it) and its glossary words dotted. "No satellite view" and
+// "Edge of the satellite image" are parts of the satellite layer and have no card of their own.
 import { useCallback, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useShallow } from 'zustand/react/shallow'
@@ -21,13 +24,34 @@ import { FLOOD_PUBLIC, SAT_UNAVAILABLE } from '../shell/floodCopy'
 import { floodKeyItems, SAT_STALE_MS, upperDay, type FloodKeyItem } from './floodView'
 import { shownGranule } from '../../official/floodModel'
 import { fmtRelative } from '../../lib/time'
+import { withTerms } from '../glossary/withTerms'
+import { LayerInfoButton } from '../layerinfo/LayerInfoButton'
+import type { LayerInfoKey } from '../layerinfo/layerInfoKeys'
+
+/** Each key item's card and its title (none for the satellite's "no view" and "edge" parts). */
+const FLOOD_KEY_INFO: Readonly<Record<FloodKeyItem['key'], { layer: LayerInfoKey; label: string } | null>> = {
+  satellite: { layer: 'satellite', label: FLOOD_PUBLIC.layerSatellite },
+  picture: { layer: 'satellite', label: FLOOD_PUBLIC.layerSatellite },
+  satNone: { layer: 'satellite', label: FLOOD_PUBLIC.layerSatellite },
+  satUnavailable: { layer: 'satellite', label: FLOOD_PUBLIC.layerSatellite },
+  satChecking: { layer: 'satellite', label: FLOOD_PUBLIC.layerSatellite },
+  noView: null,
+  edge: null,
+  forecast: { layer: 'forecastArea', label: FLOOD_PUBLIC.layerForecast },
+  fimUnavailable: { layer: 'forecastArea', label: FLOOD_PUBLIC.layerForecast },
+  fimChecking: { layer: 'forecastArea', label: FLOOD_PUBLIC.layerForecast },
+  channel: { layer: 'channel', label: FLOOD_PUBLIC.keyChannel },
+  warning: { layer: 'warnings', label: FLOOD_PUBLIC.layerWarnings },
+  floodplain: { layer: 'floodplain', label: FLOOD_PUBLIC.layerFloodplain },
+}
 
 function Item({ it }: { it: FloodKeyItem }) {
+  const info = FLOOD_KEY_INFO[it.key]
   return (
     <span className={`pfv-key-item ffk-item is-${it.key}`} data-tip={it.tip ?? undefined}>
       {it.swatch && <span className={`ffk-sw ffk-sw-${it.swatch}`} aria-hidden="true" />}
       <span className="pfv-key-text">
-        {it.text}
+        {withTerms(it.text)}
         {it.time && <span className="pfv-key-time"> · {it.time}</span>}
         {it.age && (
           <span className={`pfv-key-time${it.stale ? ' is-stale' : ''}`} data-tip={it.stale ? FLOOD_PUBLIC.keyStaleTip : undefined}>
@@ -35,8 +59,8 @@ function Item({ it }: { it: FloodKeyItem }) {
             ({it.age})
           </span>
         )}
-
       </span>
+      {info && <LayerInfoButton layer={info.layer} label={info.label} shown={it.time} />}
     </span>
   )
 }

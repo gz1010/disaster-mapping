@@ -9,6 +9,9 @@
 // and optional sources and the units; the model's and the estimates' toggles (and the forecast run) are Command's, said
 // in a note with a link (map/fireProfile.ts PUBLIC_FIRE_HIDDEN).
 // Brief 6 (decision 4): a Display section after Units with the "Zoom dimming" switch (ui/shell/ZoomDimmingSwitch.tsx).
+// Brief 7 (web-glossary-cards, PLAN-7 §6.5): each layer row has its "i" card (ui/layerinfo/) after the row, outside its
+// <label> (a click on it never toggles the layer), and the row's name has its glossary word dotted (a tip only: the
+// click stays the row's).
 import { Box, RotateCcw, X } from 'lucide-react'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
@@ -39,6 +42,9 @@ import { PUBLIC_FIRE_HIDDEN } from '../../map/fireProfile'
 import { LAYERS_IN_COMMAND } from '../public/fireView'
 import { applyView } from './views'
 import { DisplaySection } from './ZoomDimmingSwitch'
+import { withTerms } from '../glossary/withTerms'
+import { LayerInfoButton } from '../layerinfo/LayerInfoButton'
+import { MAP_LAYER_INFO } from '../layerinfo/layerInfoKeys'
 
 const BASEMAPS: { value: Basemap; desc: string }[] = [
   { value: 'dark', desc: 'Subdued roads and places; fire layers stand out' },
@@ -72,13 +78,16 @@ function LayerRow({ k, label, desc, bare }: { k: MapLayerKey; label: string; des
   const on = useWorkspace((s) => s.mapLayers[k])
   const setMapLayer = useWorkspace((s) => s.setMapLayer)
   const row = (
-    <label className="mw-check-row">
-      <input type="checkbox" checked={on} onChange={(e) => setMapLayer(k, e.target.checked)} />
-      <span className="mw-check-text">
-        <span className="mw-check-label">{label}</span>
-        <span className="mw-check-desc">{desc}</span>
-      </span>
-    </label>
+    <div className="li-row">
+      <label className="mw-check-row">
+        <input type="checkbox" checked={on} onChange={(e) => setMapLayer(k, e.target.checked)} />
+        <span className="mw-check-text">
+          <span className="mw-check-label">{withTerms(label, { inControl: true })}</span>
+          <span className="mw-check-desc">{desc}</span>
+        </span>
+      </label>
+      <LayerInfoButton layer={MAP_LAYER_INFO[k]} label={label} />
+    </div>
   )
   return bare ? row : <li>{row}</li>
 }
@@ -276,13 +285,16 @@ export function LayersPanel() {
             <Section title="Flood layers">
               <ul className="mw-check-list">
                 <li>
-                  <label className="mw-check-row">
-                    <input type="checkbox" checked={gaugesOn} onChange={(e) => useFlood.getState().setFloodLayer('gauges', e.target.checked)} />
-                    <span className="mw-check-text">
-                      <span className="mw-check-label">{FLOOD_OVERVIEW.layersGauges}</span>
-                      <span className="mw-check-desc">{FLOOD_OVERVIEW.layersGaugesDesc}</span>
-                    </span>
-                  </label>
+                  <div className="li-row">
+                    <label className="mw-check-row">
+                      <input type="checkbox" checked={gaugesOn} onChange={(e) => useFlood.getState().setFloodLayer('gauges', e.target.checked)} />
+                      <span className="mw-check-text">
+                        <span className="mw-check-label">{withTerms(FLOOD_OVERVIEW.layersGauges, { inControl: true })}</span>
+                        <span className="mw-check-desc">{FLOOD_OVERVIEW.layersGaugesDesc}</span>
+                      </span>
+                    </label>
+                    <LayerInfoButton layer="gauges" label={FLOOD_OVERVIEW.layersGauges} />
+                  </div>
                 </li>
               </ul>
               {gaugesOn && nationalDown && <p className="mw-set-note fxo-gauges-down">{FLOOD_OVERVIEW.nationalGaugesDown}</p>}

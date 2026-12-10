@@ -17,6 +17,10 @@
 // (map/fireProfile.ts: the newest perimeter filled, the reported location, no model, estimate, detections, modeled area
 // or events), and `variant="key"` is only the "Legend details" button and its details, for the fire view's own key
 // (ui/public/FireKey.tsx).
+// Brief 7 (web-glossary-cards, PLAN-7 §6.5): each layer's row has its "i" card (ui/layerinfo/: Is / Is not / How old,
+// ending with the layer's own time when the legend has it) and its glossary words dotted. The overview's markers, the
+// reported location and the 3D buildings have no card (the plan's card table has no row for them). An open card keeps
+// the legend's details open (its clicks and its Esc are the card's).
 import { ChevronDown, Info } from 'lucide-react'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ExtrasLegend, ExtrasNotice, LegendSwatch } from '../extras/ExtrasCommon'
@@ -36,6 +40,9 @@ import { useMapRuntime } from './mapStore'
 import { DETECTION_RECENT_H, DETECTION_WINDOW_H, GOES_WINDOW_H, RECENT_H, type ForecastView } from './overlayModel'
 import { LABEL_ACTIVE_Z5_ACRES, LABEL_MIN_ACRES, PINNED_MIN_ACRES } from './overviewLayers'
 import { aerialPhotoLine, USGS_PHOTOS_DATE_TEXT } from './providers'
+import { withTerms } from '../ui/glossary/withTerms'
+import { LayerInfoButton } from '../ui/layerinfo/LayerInfoButton'
+import { EXTRAS_LAYER_INFO, type LayerInfoKey } from '../ui/layerinfo/layerInfoKeys'
 
 /** 3D buildings are drawn from half a zoom level before BUILDINGS_MINZOOM (they fade in). */
 const BUILDINGS_FROM_ZOOM = BUILDINGS_MINZOOM - 0.5
@@ -51,11 +58,19 @@ function Swatch({ kind }: { kind: string }) {
   return <span className={`fxm-sw fxm-sw-${kind}`} aria-hidden="true" />
 }
 
-function Row({ sw, children, title }: { sw: string; children: ReactNode; title?: string }) {
+/** A legend row's "i" card: the layer's card key, its name (the card's title) and its own time when known. */
+interface RowInfo {
+  layer: LayerInfoKey
+  label: string
+  shown?: string | null
+}
+
+function Row({ sw, children, title, info }: { sw: string; children: ReactNode; title?: string; info?: RowInfo }) {
   return (
     <li title={title}>
       <Swatch kind={sw} />
-      <span>{children}</span>
+      <span>{info && typeof children === 'string' ? withTerms(children) : children}</span>
+      {info && <LayerInfoButton layer={info.layer} label={info.label} shown={info.shown} />}
     </li>
   )
 }
@@ -93,7 +108,11 @@ export function MapLegend({ inline, variant = 'row' }: { inline?: boolean; varia
   useLayoutEffect(() => {
     if (!inline && root.current?.closest('.mw-legend-inline, .mw-layers')) setInPanel(true)
   }, [inline])
-  useDismiss(open && !inPanel, [root], () => setOpen(false))
+  // a layer card opened from a row (a portal outside the legend) takes its own clicks and Esc first
+  useDismiss(open && !inPanel, [root], () => {
+    if (typeof document !== 'undefined' && document.querySelector('.li-card')) return
+    setOpen(false)
+  })
 
   const fc = overlays.forecast
   const frame = fc.frame
@@ -144,21 +163,55 @@ export function MapLegend({ inline, variant = 'row' }: { inline?: boolean; varia
         </Row>
       )}
       {nwsShown && (
-        <Row sw="nws" title="National Weather Service Red Flag Warnings and Fire Weather Watches in effect (outline only)">
+        <Row
+          sw="nws"
+          title="National Weather Service Red Flag Warnings and Fire Weather Watches in effect (outline only)"
+          info={{ layer: 'nws-fire-weather', label: 'Fire weather alert (NWS)' }}
+        >
           Fire weather alert (NWS)
         </Row>
       )}
-      {showObserved && <Row sw="observed">Observed fire</Row>}
-      {showForecast && <Row sw={fcOff ? 'forecast-off' : 'forecast'}>{fcShort}</Row>}
-      {showDet && <Row sw="detection">Heat detections</Row>}
-      {showPer && (fireView ? <Row sw="fire-area">Latest perimeter</Row> : <Row sw="perimeter">Perimeter</Row>)}
+      {showObserved && (
+        <Row sw="observed" info={{ layer: 'observed', label: 'Observed fire', shown: obs.asOfMs ? at(obs.asOfMs) : null }}>
+          Observed fire
+        </Row>
+      )}
+      {showForecast && (
+        <Row sw={fcOff ? 'forecast-off' : 'forecast'} info={{ layer: 'forecast', label: 'Modeled spread (experimental model)', shown: forecast ? at(forecast.issued_ms) : null }}>
+          {fcShort}
+        </Row>
+      )}
+      {showDet && (
+        <Row sw="detection" info={{ layer: 'detections', label: 'Satellite heat detections' }}>
+          Heat detections
+        </Row>
+      )}
+      {showPer &&
+        (fireView ? (
+          <Row sw="fire-area" info={{ layer: 'perimeters', label: 'Latest perimeter', shown: per.latestMs ? at(per.latestMs) : null }}>
+            Latest perimeter
+          </Row>
+        ) : (
+          <Row sw="perimeter" info={{ layer: 'perimeters', label: 'Agency perimeter', shown: per.latestMs ? at(per.latestMs) : null }}>
+            Perimeter
+          </Row>
+        ))}
       {fireView && <Row sw="reported">Reported location</Row>}
-      {showNearby && <Row sw="nearby">{overview ? 'Prepared fire perimeter' : 'Other fire perimeter'}</Row>}
-      {showSel && <Row sw="selection">Selected location</Row>}
+      {showNearby && (
+        <Row sw="nearby" info={{ layer: 'perimeters', label: overview ? 'Prepared fire perimeter' : 'Other fire perimeter' }}>
+          {overview ? 'Prepared fire perimeter' : 'Other fire perimeter'}
+        </Row>
+      )}
+      {showSel && (
+        <Row sw="selection" info={{ layer: 'selection', label: 'Selected location' }}>
+          Selected location
+        </Row>
+      )}
       {extrasCompact.map((x) => (
         <li key={x.layer} className="fxm-legend-extra">
           <LegendSwatch entry={x.entry} />
-          <span>{x.label}</span>
+          <span>{withTerms(x.label)}</span>
+          <LayerInfoButton layer={EXTRAS_LAYER_INFO[x.layer]} label={x.label} />
         </li>
       ))}
       {showBuildings && (
@@ -170,6 +223,7 @@ export function MapLegend({ inline, variant = 'row' }: { inline?: boolean; varia
         <li className="fxm-legend-photo" title={aerialPhotoLine(hasIncident ? startedMs : null)}>
           <Swatch kind="photo" />
           <span>Photos: {USGS_PHOTOS_DATE_TEXT}</span>
+          <LayerInfoButton layer="imagery" label="Aerial photos (USGS)" shown={USGS_PHOTOS_DATE_TEXT} />
         </li>
       )}
       {!overview && !showObserved && !showForecast && !showDet && !showPer && !showSel && !showNearby && extrasCompact.length === 0 && (

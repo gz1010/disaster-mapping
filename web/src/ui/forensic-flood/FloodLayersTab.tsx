@@ -11,6 +11,8 @@
 // label) and the height above the river (off by default; its bands, HAND_LABEL "Not a flood map" and the experimental
 // tag; review WFF3D-R5). "Depth of": automatic until a water is picked; pressing the picked one again, Reset or another
 // flood goes back to automatic (WFF3D-R6).
+// Brief 7 (web-glossary-cards, PLAN-7 §6.5): each row's "i" card (ui/layerinfo/) at the end of its name column, and the
+// name's glossary word dotted while the layer is available (a tip only: the click stays the row's toggle).
 import { Eye, EyeOff, RotateCcw } from 'lucide-react'
 import { fmtDayDate } from '../../lib/time'
 import { shownGranule } from '../../official/floodModel'
@@ -20,6 +22,9 @@ import { floodAssetStore } from '../../scene/flood/floodAssets'
 import { catfimCategoryLabel } from '../../scene/flood/floodProbe'
 import { useTimeFormat } from '../../state/timeZone'
 import { Checkbox, Slider } from '../controls'
+import { TermText } from '../glossary/TermText'
+import { LayerInfoButton } from '../layerinfo/LayerInfoButton'
+import { FLOOD_FORENSIC_LAYER_INFO } from '../layerinfo/layerInfoKeys'
 import { fillCopy } from '../shell/floodCopy'
 import { depthChoiceFor, FLOOD_FORENSIC_DEFAULTS, useForensicFlood, type DepthFrom, type FloodForensicLayer } from './forensicFloodState'
 import { FLOOD_FORENSIC } from './floodForensicCopy'
@@ -145,9 +150,12 @@ export function FloodLayersTab() {
                   <div className={`lrow ${disabled ? 'is-unavailable' : ''} ${v.visible && !disabled ? 'is-on' : ''}`}>
                     <Checkbox checked={v.visible && !disabled} disabled={disabled} label={`Show ${r.label}`} onChange={(on) => st().setLayerVisible(r.key, on)} />
                     <span className={`sw fxf-sw fxf-sw-${r.key}`} aria-hidden />
-                    <button type="button" className="lrow-label" disabled={disabled} data-tip={reason ?? r.tip} onClick={() => st().toggleLayer(r.key)}>
-                      <span className="ellipsis">{r.label}</span>
-                    </button>
+                    <span className="lrow-name">
+                      <button type="button" className="lrow-label" disabled={disabled} data-tip={reason ?? r.tip} onClick={() => st().toggleLayer(r.key)}>
+                        <span className="ellipsis">{disabled ? r.label : <TermText text={r.label} inControl />}</span>
+                      </button>
+                      <LayerInfoButton layer={FLOOD_FORENSIC_LAYER_INFO[r.key]} label={r.label} shown={r.key === 'satellite' ? m : r.key === 'floodplain' && flood ? floodplainEffective(flood) : null} />
+                    </span>
                     <Slider className="lrow-slider" label={`${r.label} opacity`} value={v.opacity} disabled={disabled} onChange={(o) => st().setLayerOpacity(r.key, o)} />
                     <button
                       type="button"

@@ -26,9 +26,10 @@
   box-shadow: var(--focus-ring, 0 0 0 2px rgba(240, 240, 240, 0.6));
 }
 
-/* inside a row's toggle button (Forensic layer rows): the word still reads as a glossary word */
-.gl-term.is-in-button {
-  cursor: pointer;
+/* a control's own name (a layer row's label or toggle): the word reads as a glossary word, its tip shows on hover, and
+   the click stays the row's */
+.gl-term.is-in-control {
+  cursor: inherit;
 }
 
 /* ------------------------------------------------------------------------------------------------ the page */

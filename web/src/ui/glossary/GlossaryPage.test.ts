@@ -159,24 +159,24 @@ describe('the page', () => {
 describe('dotted terms', () => {
   it('<Term> is a link to the glossary at its word, with the first sentence as its tooltip', () => {
     view('command')
-    const h = html(createElement(Term, { id: 'heat-detection', children: 'Heat detections' }))
+    const h = html(createElement(Term, { id: 'heat-detection' }, 'Heat detections'))
     expect(h).toBe(
       '<a class="gl-term" href="?page=glossary&amp;term=heat-detection" data-tip="A spot where a satellite saw unusual heat." data-term="heat-detection">Heat detections</a>',
     )
   })
 
-  it('inside a button it is a dotted span, not a link', () => {
+  it("as a control's own name it is a dotted span with the tooltip, not a link (the click stays the row's)", () => {
     view('command')
-    const h = html(createElement(Term, { id: 'fuels', inButton: true, children: 'Fuels' }))
-    expect(h).toMatch(/^<span class="gl-term is-in-button" data-tip="[^"]+" data-term="fuels">Fuels<\/span>$/)
+    const h = html(createElement(Term, { id: 'fuels', inControl: true }, 'Fuels'))
+    expect(h).toMatch(/^<span class="gl-term is-in-control" data-tip="[^"]+" data-term="fuels">Fuels<\/span>$/)
   })
 
   it('an unknown id, or a model-only word in Public, is plain text', () => {
     view('public')
-    expect(html(createElement(Term, { id: 'aifs', children: 'AIFS' }))).toBe('AIFS')
-    expect(html(createElement(Term, { id: 'nope', children: 'word' }))).toBe('word')
+    expect(html(createElement(Term, { id: 'aifs' }, 'AIFS'))).toBe('AIFS')
+    expect(html(createElement(Term, { id: 'nope' }, 'word'))).toBe('word')
     view('command')
-    expect(html(createElement(Term, { id: 'aifs', children: 'AIFS' }))).toContain('data-term="aifs"')
+    expect(html(createElement(Term, { id: 'aifs' }, 'AIFS'))).toContain('data-term="aifs"')
   })
 
   it('withTerms: the first occurrence of each word; model-only words stay plain in Public', () => {

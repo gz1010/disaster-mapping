@@ -10,6 +10,8 @@
 // then the basemap, units and the way to Forensic. Public never offers the model or the NWS category maps (a note says
 // they are in Command). The toggles are useFlood.layers (map/floodProfile.ts says which view draws which).
 // Brief 6 (decision 4): a Display section after Units with the "Zoom dimming" switch (ui/shell/ZoomDimmingSwitch.tsx).
+// Brief 7 (web-glossary-cards, PLAN-7 §6.5): each layer row has its "i" card (ui/layerinfo/) after the row, outside its
+// <label>, and the row's name has its glossary word dotted (a tip only: the click stays the row's).
 import { Box, X } from 'lucide-react'
 import { useRef, type ReactNode } from 'react'
 import { FloodLegend } from '../../map/FloodLegend'
@@ -27,6 +29,9 @@ import { switchWorkspace } from './handoff'
 import { NARROW_QUERY, useDrawerFocus, useMediaQuery } from './hooks'
 import { applyView } from './views'
 import { DisplaySection } from './ZoomDimmingSwitch'
+import { withTerms } from '../glossary/withTerms'
+import { LayerInfoButton } from '../layerinfo/LayerInfoButton'
+import { FLOOD_LAYER_INFO } from '../layerinfo/layerInfoKeys'
 
 const BASEMAPS: { value: Basemap; desc: string }[] = [
   { value: 'dark', desc: 'Subdued roads and places; water layers stand out' },
@@ -54,13 +59,16 @@ function FloodToggle({ k, label, desc }: { k: FloodLayerKey; label: string; desc
   const on = useFlood((s) => s.layers[k])
   return (
     <li>
-      <label className="mw-check-row">
-        <input type="checkbox" checked={on} onChange={(e) => useFlood.getState().setFloodLayer(k, e.target.checked)} />
-        <span className="mw-check-text">
-          <span className="mw-check-label">{label}</span>
-          <span className="mw-check-desc">{desc}</span>
-        </span>
-      </label>
+      <div className="li-row">
+        <label className="mw-check-row">
+          <input type="checkbox" checked={on} onChange={(e) => useFlood.getState().setFloodLayer(k, e.target.checked)} />
+          <span className="mw-check-text">
+            <span className="mw-check-label">{withTerms(label, { inControl: true })}</span>
+            <span className="mw-check-desc">{desc}</span>
+          </span>
+        </label>
+        <LayerInfoButton layer={FLOOD_LAYER_INFO[k]} label={label} />
+      </div>
     </li>
   )
 }
@@ -125,13 +133,16 @@ export function FloodLayersPanel({ variant = 'public' }: { variant?: 'public' | 
         <Section title={FLOOD_PUBLIC.layersEvac}>
           <ul className="mw-check-list">
             <li>
-              <label className="mw-check-row">
-                <input type="checkbox" checked={evacOn} onChange={(e) => ws.setMapLayer('evacuation', e.target.checked)} />
-                <span className="mw-check-text">
-                  <span className="mw-check-label">{FLOOD_PUBLIC.layerEvac}</span>
-                  <span className="mw-check-desc">{FLOOD_PUBLIC.layerEvacDesc}</span>
-                </span>
-              </label>
+              <div className="li-row">
+                <label className="mw-check-row">
+                  <input type="checkbox" checked={evacOn} onChange={(e) => ws.setMapLayer('evacuation', e.target.checked)} />
+                  <span className="mw-check-text">
+                    <span className="mw-check-label">{withTerms(FLOOD_PUBLIC.layerEvac, { inControl: true })}</span>
+                    <span className="mw-check-desc">{FLOOD_PUBLIC.layerEvacDesc}</span>
+                  </span>
+                </label>
+                <LayerInfoButton layer="evacuation" label={FLOOD_PUBLIC.layerEvac} />
+              </div>
             </li>
           </ul>
           {variant === 'public' && (
