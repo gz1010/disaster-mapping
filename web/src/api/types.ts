@@ -2,6 +2,8 @@
 // The backend mirror is backend/fire3d/contracts.py. Times are epoch ms UTC; raster times are hours since
 // manifest.time_origin_ms with NEVER = 1e6. Local coordinates: x east+, z south+, metres.
 
+import type { ForecastDriver } from './modelTypes' // type-only: this file re-exports modelTypes.ts
+
 export type Mode = 'live' | 'historical'
 
 export const NEVER = 1.0e6
@@ -95,7 +97,9 @@ export interface LayerInfo {
   description: string
 }
 
-export type EnsembleKind = 'gfs025' | 'ecmwf_ifs025' | 'perturbed' | 'none'
+/** Brief 7: the allowed ensemble rows of backend/fire3d/weather/registry.py plus 'perturbed' and 'none'
+ *  (backend/tests/test_weather_registry.py checks this literal against the registry). */
+export type EnsembleKind = 'gfs025' | 'ecmwf_ifs025' | 'ecmwf_aifs025' | 'perturbed' | 'none'
 export type RunStatus = 'running' | 'ready' | 'error'
 
 export interface ForecastSummary {
@@ -107,6 +111,8 @@ export interface ForecastSummary {
   ensemble: EnsembleKind
   members: number
   file: string // "forecasts/{run_id}/forecast.json"
+  /** Brief 7 (critique F3): as ForecastManifest.weather.anchor; set when the run is ready (absent before brief 7). */
+  anchor?: string | null
 }
 
 export interface TimeRange {
@@ -282,6 +288,8 @@ export interface ForecastLayers {
   arrival_p90: LayerInfo
   burn_probability: LayerInfo
   flame_length_p50: LayerInfo
+  burned_count_24h?: LayerInfo // brief 7: uint8 count of members burned by start + 24 h (only when the horizon is longer)
+  burned_count_48h?: LayerInfo // brief 7: same by start + 48 h
 }
 
 export type ForecastLayerName = keyof ForecastLayers
@@ -304,7 +312,17 @@ export interface ForecastManifest {
     spread_adjustment: number
     grid_res_m: number
   }
-  weather: { source: string; ensemble: EnsembleKind; members: number }
+  /** Brief 7: `drivers` (the registry models behind the run; absent in older runs and for perturbed / none),
+   *  `anchor` (registry id of the first forecast hour's anchor: hrrr | rrfs_conus | gfs_seamless; every brief-7 run
+   *  writes it) and `anchor_label` ("NOAA HRRR (3 km)"). */
+  weather: {
+    source: string
+    ensemble: EnsembleKind
+    members: number
+    drivers?: ForecastDriver[]
+    anchor?: string | null
+    anchor_label?: string | null
+  }
   layers: ForecastLayers
   series: {
     t_ms: number[]
@@ -500,3 +518,5 @@ export interface AccuracyRegionsResponse {
 
 // Brief 5 (floods): the flood contract types (CONTRACT section 16.2-16.6) live in floodTypes.ts.
 export * from './floodTypes'
+// Brief 7: weather models, model comparison, outlook, ledger and scorecard (CONTRACT section 18.1) live in modelTypes.ts.
+export * from './modelTypes'

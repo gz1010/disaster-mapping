@@ -24,8 +24,13 @@ Mode = Literal["live", "historical"]
 BundleStatus = Literal["none", "building", "ready", "error"]
 ManifestStatus = Literal["building", "ready", "error"]
 RunStatus = Literal["running", "ready", "error"]
-EnsembleKind = Literal["gfs025", "ecmwf_ifs025", "perturbed", "none"]
-EnsembleRequest = Literal["auto", "gfs025", "ecmwf_ifs025", "perturbed", "none"]
+# Brief 7: the ensemble ids are the allowed ensemble rows of backend/fire3d/weather/registry.py plus "perturbed" and
+# "none" (test_weather_registry.py checks both sides); pydantic needs a Literal, so the ids are spelled here.
+EnsembleKind = Literal["gfs025", "ecmwf_ifs025", "ecmwf_aifs025", "perturbed", "none"]
+EnsembleRequest = Literal["auto", "gfs025", "ecmwf_ifs025", "ecmwf_aifs025", "perturbed", "none"]
+WeatherModelFamily = Literal["physics", "ai"]                  # brief 7 (PLAN-7 4.1)
+WeatherModelRole = Literal["anchor", "fill", "ensemble"]
+ModelStatus = Literal["shadow", "shown", "default"]            # ordered shadow < shown < default
 LayerGrid = Literal["render", "fire", "image", "points"]
 LayerDtype = Literal["float32", "uint8", "uint16", "int16", "jpeg"]
 Instrument = Literal["VIIRS", "MODIS", "GOES", "LANDSAT"]
@@ -206,6 +211,7 @@ class ForecastSummary(ContractModel):
     ensemble: EnsembleKind
     members: int
     file: str                           # "forecasts/{run_id}/forecast.json"
+    anchor: str | None = Optional_()    # brief 7 (critique F3): as ForecastWeather.anchor; set when the run is ready
 
 
 class TimeRange(ContractModel):
@@ -404,10 +410,31 @@ class ForecastModelInfo(ContractModel):
     grid_res_m: float
 
 
+class ForecastDriver(ContractModel):
+    """Brief 7 (PLAN-7 4.1): one weather model behind a run, from the registry row at run time."""
+
+    id: str                             # registry id (weather/registry.py), e.g. a registry ensemble id
+    label: str                          # "ECMWF AIFS 51 (AI)"
+    family: WeatherModelFamily
+    issuer: str                         # "ECMWF"
+    members: int
+    grid_km: float
+    step_h: int
+    status: ModelStatus                 # registry status when the run was made
+    credit: str                         # {year} filled in with the run's UTC issue year
+    credit_url: str
+    init_ms: int | None                 # model run time when the provider states it (Open-Meteo: null)
+
+
 class ForecastWeather(ContractModel):
     source: str
     ensemble: EnsembleKind
     members: int
+    drivers: list[ForecastDriver] | None = Optional_()   # brief 7; absent in older runs and for perturbed / none
+    anchor: str | None = Optional_()                     # brief 7: the registry anchor id of the first forecast
+                                                         # hour (registry.anchor_order()); every brief-7 run writes
+                                                         # it (never None); absent = made before brief 7
+    anchor_label: str | None = Optional_()               # brief 7: "NOAA HRRR (3 km)"
 
 
 class ForecastLayers(ContractModel):
@@ -416,6 +443,8 @@ class ForecastLayers(ContractModel):
     arrival_p90: LayerInfo
     burn_probability: LayerInfo
     flame_length_p50: LayerInfo
+    burned_count_24h: LayerInfo | None = Optional_()     # brief 7: uint8 count of members burned by start + 24 h
+    burned_count_48h: LayerInfo | None = Optional_()     # brief 7: same by start + 48 h
 
 
 class ForecastSeries(ContractModel):
@@ -1491,6 +1520,294 @@ class ModelOutputResponse(ContractModel):
     flood_id: str | None
     synthetic: bool
     caveats: list[str]                  # MODEL_CAVEAT always
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# Brief 7 (PLAN-7 section 4, CONTRACT 18.1): weather models, model comparison and outlook, forecast ledger, scorecard.
+# TypeScript mirror: web/src/api/modelTypes.ts (re-exported by types.ts); prose: SPEC 5.5. Checked by
+# backend/tests/test_model_contracts.py. The fire-type changes (ForecastDriver, ForecastWeather.drivers / anchor /
+# anchor_label, ForecastLayers.burned_count_*, ForecastSummary.anchor) sit with the fire types above.
+# ----------------------------------------------------------------------------------------------------------------
+class WeatherModelInfo(ContractModel):
+    """``GET /api/weather-models``: one row per allowed registry model (a not-allowed row is never served: D1)."""
+
+    id: str
+    label: str                          # "ECMWF AIFS 51 (AI)"
+    short_label: str                    # "AIFS"
+    long_label: str                     # "ECMWF AIFS ensemble, 51 runs (AI model)"
+    issuer: str
+    family: WeatherModelFamily
+    role: WeatherModelRole
+    members: int
+    grid_km: float
+    step_h: int                         # the model's own time step; the provider may fill the hours between
+    reach_h: int
+    provider: str                       # "open-meteo"
+    credit: str
+    credit_url: str
+    terms_url: str
+    terms_checked: str                  # "2026-12-10"
+    status: ModelStatus
+    selectable: bool                    # may be chosen as a fire-forecast ensemble (role "ensemble")
+    note: str | None
+    has_gusts: bool
+    history_days: int | None            # what the provider keeps (ensembles about 90); null = an archive exists
+
+
+class WeatherModelsResponse(ContractModel):
+    models: list[WeatherModelInfo]
+    anchor_order: list[str]             # registry.anchor_order(): HRRR, then RRFS, then GFS
+    served_ms: int
+
+
+class CompareBand(ContractModel):
+    p10: list[float | None]
+    p50: list[float | None]
+    p90: list[float | None]
+
+
+CompareModelState = Literal["ok", "unavailable"]
+CompareVariable = Literal["wind", "rh", "temp"]
+CompareState = Literal["ok", "live_only", "unavailable"]
+
+
+class CompareModel(ContractModel):
+    id: str
+    label: str
+    family: WeatherModelFamily
+    role: WeatherModelRole
+    status: ModelStatus
+    members: int
+    grid_km: float
+    step_h: int
+    state: CompareModelState
+    reason: str | None                  # a PLAN-7 6.1 sentence when unavailable
+    fetched_ms: int | None
+    wind_ms: CompareBand | None         # each array has len(t_ms) values; null outside the model's reach
+    rh_pct: CompareBand | None
+    temp_c: CompareBand | None
+    precip_mm: CompareBand | None
+
+
+class CompareFamilyDay(ContractModel):
+    family: WeatherModelFamily
+    models: list[str]                   # registry ids pooled in this family that day
+    wind_p50_max_ms: float | None
+    rh_p50_min_pct: float | None
+    temp_p50_max_c: float | None
+
+
+class CompareDay(ContractModel):
+    date: str                           # "2026-12-11", local date in the fire's time zone
+    start_ms: int
+    end_ms: int
+    families: list[CompareFamilyDay]
+    disagree: list[CompareVariable]     # [] when middles are within the thresholds or a family is missing
+    complete: bool                      # both families have data at every sample hour of the day
+
+
+class CompareThresholds(ContractModel):
+    wind_ms: float                      # 3.0
+    rh_pct: float                       # 10.0
+    temp_c: float                       # 3.0
+    sample_hours_utc: list[int]         # [0, 6, 12, 18]: the hours days are compared at (D5, F7)
+
+
+class ModelCompareResponse(ContractModel):
+    incident_id: str
+    state: CompareState
+    reason: str | None
+    lat: float
+    lon: float
+    time_zone: str
+    t_ms: list[int]                     # hourly, from the current whole hour to +240 h
+    models: list[CompareModel]
+    days: list[CompareDay]
+    thresholds: CompareThresholds
+    source: str                         # "open-meteo" | "fixture:synthetic"
+    fetched_ms: int | None
+    expires_ms: int | None
+
+
+class OutlookThresholds(ContractModel):
+    rh_max_pct: float                   # 15.0
+    wind_min_ms: float                  # 6.7056 (15 mph exactly: N6)
+
+
+class OutlookModelDay(ContractModel):
+    model_id: str
+    members: int
+    members_dry_windy: int | None       # runs with >= 1 dry-and-windy hour that day; null = no data that day
+    ffwi_p50_max: float | None
+    wind_p90_max_ms: float | None
+    rh_p10_min_pct: float | None
+
+
+class OutlookDay(ContractModel):
+    date: str
+    start_ms: int
+    end_ms: int
+    models: list[OutlookModelDay]
+
+
+class OutlookModel(ContractModel):
+    id: str
+    label: str
+    family: WeatherModelFamily
+    status: ModelStatus
+    members: int
+
+
+class FireWeatherOutlookResponse(ContractModel):
+    incident_id: str
+    state: CompareState
+    reason: str | None
+    time_zone: str
+    thresholds: OutlookThresholds
+    models: list[OutlookModel]
+    days: list[OutlookDay]              # 10 local days starting today
+    source: str
+    fetched_ms: int | None
+
+
+# --- 4.3 ledger and scorecard ------------------------------------------------------------------------------------
+LedgerHazard = Literal["fire", "flood", "weather"]
+LedgerProduct = Literal["spread_ensemble", "gauge_forecast", "nwm_series", "weather_at_fire"]
+LedgerKind = Literal["model", "official"]
+LedgerRecordStatus = Literal["recorded", "thinned", "removed"]
+LedgerMode = Literal["live", "historical"]   # D15: made before the period happened, or a back-test made afterwards
+
+
+class LedgerFile(ContractModel):
+    name: str
+    bytes: int
+    sha256: str
+
+
+class LedgerRecord(ContractModel):
+    id: str                             # "fire/<incident>/<run_id>", "flood/<flood>/<NWSLI>/<issued_ms>", ...
+    hazard: LedgerHazard
+    product: LedgerProduct
+    kind: LedgerKind
+    mode: LedgerMode
+    where_id: str                       # incident or flood id
+    where_name: str | None
+    region: str | None                  # accuracy region id for fires, else null
+    issuer: str
+    source: str                         # verbatim source string of the forecast
+    models: list[str]                   # registry ids (drivers and anchor); [] for official products
+    providers: list[str]                # "open-meteo", "nws", "noaa-nwm": what removal by provider matches
+    model_status: ModelStatus | None    # the lowest status among `models` (D2); null for official products
+    shown: bool                         # true for every record in this pass
+    issued_ms: int
+    start_ms: int | None
+    end_ms: int | None
+    recorded_ms: int
+    app_version: str
+    app_commit: str | None
+    settings_hash: str | None
+    link: str | None                    # official products: the issuer's page
+    files: list[LedgerFile]
+    status: LedgerRecordStatus
+    metrics_version: int                # 1
+
+
+class LedgerListResponse(ContractModel):
+    records: list[LedgerRecord]
+    total: int
+    next_cursor: str | None
+    served_ms: int
+
+
+ScoreState = Literal["not_yet_tested", "too_few", "truth_not_in", "scored"]
+ModelCardKind = Literal["fire_model", "weather_model"]
+
+
+class ScorecardBacktestRow(ContractModel):
+    region_id: str
+    region_name: str
+    status: AccuracyStatus
+    in_sample: bool | None
+    n_fires: int
+    n_leads: int | None
+    growth_sorensen: float | None
+    growth_ratio_median: float | None
+
+
+class ScorecardBacktest(ContractModel):
+    model: str
+    metric: str
+    leads_h: list[int]
+    weather: str
+    min_fires: int
+    min_leads: int
+    generated_ms: int
+    regions: list[ScorecardBacktestRow]
+
+
+class ScorecardCount(ContractModel):
+    hazard: LedgerHazard
+    product: LedgerProduct
+    kind: LedgerKind
+    model_id: str | None
+    label: str
+    issuer: str
+    model_status: ModelStatus | None
+    forecasts: int
+    events: int
+    scored: int
+    first_ms: int | None
+    last_ms: int | None
+    state: ScoreState
+
+
+class PromotionEntry(ContractModel):
+    at_ms: int
+    model_id: str
+    from_status: ModelStatus | None
+    to_status: ModelStatus
+    app_version: str
+    reason: str
+
+
+class ModelCard(ContractModel):
+    id: str
+    title: str
+    kind: ModelCardKind
+    maker: str
+    status: ModelStatus
+    what: str
+    inputs: list[str]
+    tested_on: str
+    known_limits: list[str]
+    licence: str
+    credit: str
+    terms_url: str
+    last_tested: str | None
+    history: list[PromotionEntry]
+
+
+class LedgerTotals(ContractModel):
+    records: int
+    bytes: int
+    cap_bytes: int
+    oldest_ms: int | None
+    newest_ms: int | None
+    warn: bool                          # bytes >= 80 % of cap_bytes (D7)
+
+
+class Scorecard(ContractModel):
+    generated_ms: int
+    metrics_version: int
+    enabled: bool                       # FIRE3D_LEDGER
+    min_events: int                     # 2
+    min_forecasts: int                  # 16
+    backtest: ScorecardBacktest
+    live: list[ScorecardCount]          # model output, mode "live" records only (D15)
+    official: list[ScorecardCount]      # official products, mode "live" only; never averaged with model output
+    historical_runs: int                # records of mode "historical" (back-tests made in the app), counted apart
+    models: list[ModelCard]             # allowed models only (D1)
+    ledger: LedgerTotals
 
 
 # ----------------------------------------------------------------------------------------------------------------

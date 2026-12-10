@@ -6,7 +6,7 @@ Imported (directly or indirectly) by every backend module. At import time it:
     rasterio/GDAL ``/vsicurl/`` and friends verify certificates on this machine.
 
 Secrets: two secrets, ``FIRMS_MAP_KEY`` (NASA FIRMS) and, since brief 5 (BRIEF-5 decision 2), the optional NASA
-Earthdata user token ``EARTHDATA_TOKEN``. Both come only from the environment or the gitignored ``.env``; both may be
+Earthdata user token ``EARTHDATA_TOKEN``, rows of the secrets table :data:`SECRETS` (brief 7). Both come only from the environment or the gitignored ``.env``; both may be
 missing. Never print or log either; pass any text that may contain one (URLs, headers, exception messages) through
 :func:`mask_secrets` first, which also masks ``Authorization: Bearer ...`` text and the values of pre-signed S3 query
 parameters (``X-Amz-Security-Token``, ``X-Amz-Signature``, ``X-Amz-Credential``). An ``Authorization`` header is only
@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import os
 import re
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 import certifi
 
@@ -70,6 +72,9 @@ def load_env_file(path: str | os.PathLike[str] = ENV_FILE) -> dict[str, str]:
 
 
 load_env_file(ENV_FILE)
+
+
+_MISSING = object()
 
 
 def _env_flag(name: str, default: str) -> bool:
@@ -157,18 +162,88 @@ _SECRET_PATTERNS = (
 )
 
 
+# Brief 7 (PLAN-7 3.3): the secrets table. One row per secret: its environment name, the only hosts it may be sent
+# to, and how it travels (``"url"``: inside the address, as FIRMS's key; ``"header"``: in the named request header).
+# Masking (:func:`mask_secrets`) and the host check (``fire3d.http.check_auth_headers``) loop over this table, so a
+# third secret would be one row here (and its value in the environment or ``.env``); none is added in brief 7. The
+# module attributes ``FIRMS_MAP_KEY``, ``EARTHDATA_TOKEN`` and ``EARTHDATA_AUTH_HOSTS`` stay (tests monkeypatch them):
+# :func:`secret_value` reads the attribute of a row's name at call time, else the environment.
+SecretCarrier = Literal["url", "header"]
+
+
+@dataclass(frozen=True)
+class Secret:
+    env: str                            # environment name, e.g. "FIRMS_MAP_KEY"
+    hosts: tuple[str, ...]              # the only hosts the value may be sent to (https)
+    carrier: SecretCarrier              # "url" (inside the address) or "header"
+    header: str | None = None           # lower-case header name for carrier "header" ("authorization")
+
+
+SECRETS: dict[str, Secret] = {
+    "FIRMS_MAP_KEY": Secret("FIRMS_MAP_KEY", ("firms.modaps.eosdis.nasa.gov",), "url"),
+    "EARTHDATA_TOKEN": Secret("EARTHDATA_TOKEN", EARTHDATA_AUTH_HOSTS, "header", "authorization"),
+}
+# Request headers that can carry a credential: ``fire3d.http`` lets one go only to the hosts of a header secret, and a
+# value equal to a configured secret only to that secret's hosts (refused with ValueError before any request).
+SECRET_HEADERS: tuple[str, ...] = ("authorization", "x-api-key", "x-goog-api-key", "api-key")
+
+
+def secret_value(name: str) -> str | None:
+    """The configured value of the secret ``name`` (a :data:`SECRETS` key), or None: the module attribute of that
+    name when it exists (read at call time, so tests can monkeypatch it), else the environment."""
+    v = globals().get(name, _MISSING)
+    if v is _MISSING:
+        v = (os.environ.get(name) or "").strip() or None
+    return v or None
+
+
+def secret_values() -> list[tuple[Secret, str]]:
+    """``(row, value)`` for every configured secret (rows without a value are left out)."""
+    out = []
+    for name, sec in SECRETS.items():
+        v = secret_value(name)
+        if v:
+            out.append((sec, v))
+    return out
+
+
 def mask_secrets(text: object) -> str:
-    """Return ``str(text)`` with both secrets (the FIRMS MAP_KEY and the Earthdata token, and anything that looks
-    like the FIRMS key in a FIRMS URL), any ``Bearer <credential>`` and the values of ``X-Amz-Security-Token``,
-    ``X-Amz-Signature`` and ``X-Amz-Credential`` replaced by ``***``. Use on every URL / message that may reach a log,
-    an exception or a file."""
+    """Return ``str(text)`` with every configured secret of :data:`SECRETS` (the FIRMS MAP_KEY and the Earthdata
+    token today), anything that looks like the FIRMS key in a FIRMS URL, any ``Bearer <credential>`` and the values of
+    ``X-Amz-Security-Token``, ``X-Amz-Signature`` and ``X-Amz-Credential`` replaced by ``***``. Use on every URL /
+    message that may reach a log, an exception or a file."""
     s = text if isinstance(text, str) else str(text)
-    for key in (FIRMS_MAP_KEY, EARTHDATA_TOKEN):
-        if key:
-            s = s.replace(key, "***")
+    for _, key in sorted(secret_values(), key=lambda kv: -len(kv[1])):   # longest first: no partial leftovers
+        s = s.replace(key, "***")
     for pat, repl in _SECRET_PATTERNS:
         s = pat.sub(repl, s)
     return s
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# Brief 7 (PLAN-7 4.5): download-cache cap, forecast ledger, model comparison
+# ----------------------------------------------------------------------------------------------------------------
+def _env_mb_bytes(name: str, default_mb: float) -> int:
+    """An environment size in MB as bytes (a missing, unreadable or negative value gives the default)."""
+    try:
+        mb = float((os.environ.get(name) or "").strip() or default_mb)
+    except ValueError:
+        mb = float(default_mb)
+    return int(max(0.0, mb) * 1024 * 1024)
+
+
+# The download caches under CACHE_DIR trim themselves to this total size (fire3d.http.trim_cache): oldest written
+# first, down to 90 % of the cap. Only the folders of CACHE_TRIM_DIRS count and are trimmed; firms/ (the yearly FIRMS
+# archives), floods/ (inputs of flood bundles) and open_meteo_usage.json are never touched (critique F13).
+HTTP_CACHE_MAX_BYTES = _env_mb_bytes("FIRE3D_CACHE_MAX_MB", 1024)
+CACHE_TRIM_DIRS: tuple[str, ...] = ("http", "opera", "sentinel", "extras/sentinel2")
+# The forecast ledger (backend-ledger, PLAN-7 3.5): read at call time by fire3d.ledger, so tests can point it at a
+# temporary folder (conftest). LEDGER_DIR follows FIRE3D_DATA_DIR.
+LEDGER_DIR = DATA_DIR / "ledger"
+LEDGER_ENABLED = _env_flag("FIRE3D_LEDGER", "1")
+LEDGER_MAX_BYTES = _env_mb_bytes("FIRE3D_LEDGER_MAX_MB", 1024)      # warning at 80 % (D7)
+# "Do the weather models agree?" and the model outlook (backend-ai-weather): one fetch per live fire per 6 hours.
+MODEL_COMPARE_TTL_S = 21600.0
 
 
 # ----------------------------------------------------------------------------------------------------------------

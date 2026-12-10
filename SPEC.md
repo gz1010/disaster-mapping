@@ -32,8 +32,8 @@ in California CAL FIRE stays the record and WFIGS adds only the fires CAL FIRE d
   dark, moody atmosphere, overlaid with a luminous golden data lattice, isolines, and monospace telemetry, with depth
   of field. Modes: hybrid (default), realistic, parametric (§9.0). The panel layout follows
   `docs/reference/firetrace-demo.png`, restyled as dark glass.
-- WeatherNext 3 is **out of scope for now** (access pending). Weather sits behind a `WeatherSource` interface so it
-  can be added later. Do not implement a WeatherNext adapter.
+- WeatherNext and any other Google data are not used (BRIEF-7 decision 1a). Weather models are rows of
+  `backend/fire3d/weather/registry.py`.
 
 ## 1. Environment facts (verified 2026-10-16)
 
@@ -71,8 +71,8 @@ in California CAL FIRE stays the record and WFIGS adds only the fires CAL FIRE d
 | LANDFIRE | `https://lfps.usgs.gov/arcgis/rest/services/Landfire_{ED}/{ED}_{LAYER}_CONUS/ImageServer/exportImage?…&format=tiff&interpolation=RSP_NearestNeighbor&f=image` with ED ∈ {`LF2023`,`LF2024`,`LF2025`} (LF2023 added in brief 3, same service), LAYER ∈ {`FBFM40`,`CC`,`CH`,`CBH`,`CBD`,`EVT`} | int16, 30 m native (EPSG:5070), reprojected server-side. FBFM40 codes: 91–99 non-burnable, 101–204 burnable. **CC** is percent; **CH** and **CBH** are metres × 10; **CBD** is kg/m³ × 100. Historical: the pre-fire edition LF{federal fiscal year of the start − 1}, at least LF2023 (a fire before October 2023 is refused with 422 unless forced); live: LF2025. LF2025 has no data in parts of the South and East (none at Black Cove, NC, checked 2026-10-23). Optional seasonal fuels for live: `Landfire_LF2025_Seasonal_Fuels_2026/LF2025_FBFM40_FA26` (fall 2026). |
 | NAIP imagery | `https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage?bbox=…&bboxSR=…&imageSR=…&size=W,H&format=jpg&f=image` | maxImage 4000×4000. (`USGSNAIPPlus` timed out; don't use it.) |
 | Sentinel-2 L2A | STAC `POST https://earth-search.aws.element84.com/v1/search` with `{"collections":["sentinel-2-l2a"],"bbox":[…],"datetime":"a/b","query":{"eo:cloud_cover":{"lt":20}}}` | Assets `nir` (B08, 10 m), `swir22` (B12, 20 m), `scl`. Public HTTPS COGs; read windowed via rasterio `WarpedVRT` onto our grid. **Apply each asset's `raster:bands` scale/offset** (L2A has a −0.1 offset since 2022). |
-| Weather forecast (deterministic) | `https://api.open-meteo.com/v1/forecast?latitude=a,b,…&longitude=c,d,…&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,precipitation&models=gfs_hrrr&wind_speed_unit=ms&timeformat=unixtime&past_days=3&forecast_days=4` | Multi-location works (one JSON object per location). HRRR fills only ~48 h (later hours null); fill the rest with `models=gfs_seamless`. `wind_direction_10m` is the meteorological FROM direction. |
-| Weather ensemble (**live only**) | `https://ensemble-api.open-meteo.com/v1/ensemble?…&models=gfs025` (31 members: control + `_member01…30`) or `models=ecmwf_ifs025` (51) | Keys look like `wind_speed_10m_member07`. Multi-location works. **Only covers ~the last 90 days plus the forecast** (range 2026-07-16…2026-11-21 on 2026-10-16), so it cannot be used for 2025. |
+| Weather forecast (deterministic) | `https://api.open-meteo.com/v1/forecast?latitude=a,b,…&longitude=c,d,…&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,precipitation&models=gfs_hrrr&wind_speed_unit=ms&timeformat=unixtime&past_days=3&forecast_days=4` | Multi-location works (one JSON object per location). HRRR fills only ~48 h (later hours null); fill the rest with `models=gfs_seamless`. `wind_direction_10m` is the meteorological FROM direction. Brief 7 (§5.5, §8.4): when HRRR returns no forecast hours (or the combined request is refused with a 4xx answer), one more request asks `models=ncep_rrfs_conus` (NOAA RRFS, 3 km, 84 h; checked 2026-12-10: Open-Meteo labels HRRR "Discontinues with future RRFSv2 release"). Open-Meteo data CC BY 4.0. |
+| Weather ensemble (**live only**) | `https://ensemble-api.open-meteo.com/v1/ensemble?…&models=gfs025` (31 members: control + `_member01…30`), `models=ecmwf_ifs025` (51) or, brief 7, `models=ecmwf_aifs025` (ECMWF AIFS, an AI weather model: 51 members, 6-hourly steps filled in to hourly by Open-Meteo, no gusts; ECMWF open data CC BY 4.0, credit in `weather/registry.py`; shadow: "In testing: not yet scored") | Every model id comes from `backend/fire3d/weather/registry.py` (§5.5). Keys look like `wind_speed_10m_member07`. Multi-location works. **Only covers ~the last 90 days plus the forecast** (range 2026-07-16…2026-11-21 on 2026-10-16), so it cannot be used for 2025. |
 | Weather historical | `https://historical-forecast-api.open-meteo.com/v1/forecast?…&start_date=YYYY-MM-DD&end_date=…&models=gfs_hrrr` | Archived HRRR forecasts; works for 2025. Fallback: `https://archive-api.open-meteo.com/v1/archive` (ERA5). Free tier limits per IP: daily (~10k), hourly (~5k) and per-minute (~600) weighted calls; a refusal is HTTP 429 with a JSON body such as {"error":true,"reason":"Daily API request limit exceeded. Please try again tomorrow."} (resets 00:00 UTC). Cache everything; never cache an error body (§8.4). |
 | ADS-B | `https://api.adsb.lol/v2/point/{lat}/{lon}/{radius_nm}`, `https://api.adsb.lol/v2/type/{ICAO type}`; fallback `https://opendata.adsb.fi/api/v2/lat/{lat}/lon/{lon}/dist/{nm}` (free for non-commercial use) when adsb.lol is unreachable | Response `{ac:[…], now, total}` (adsb.fi: `{aircraft:[…], now (s), resultCount}`). Aircraft fields: `hex`, `flight` (callsign, space-padded), `r` (registration), `t` (ICAO type), `lat`, `lon`, `alt_baro` (ft, or the string "ground"), `alt_geom`, `gs` (kt), `track`, `category`, `seen`, `squawk`. |
 | NWS fire weather alerts (no key; added 2026-10-18) | `GET https://api.weather.gov/alerts/active?area=CA&event=Red%20Flag%20Warning,Fire%20Weather%20Watch` (header `User-Agent: Disaster-Mapping/0.1 (research prototype)`, `Accept: application/geo+json`); zone polygons `GET https://api.weather.gov/zones/fire/{UGC}` | GeoJSON CAP alerts; fire weather alerts carry `geometry: null` and list their fire weather zones in `geocode.UGC` / `affectedZones`; P-VTEC in `parameters.VTEC` (e.g. `/O.CON.KLOX.FW.W.0005.000000T0000Z-261018T0300Z/`). Open data, free to use; a User-Agent is required (optional contact via `FIRE3D_NWS_CONTACT`). NWS keeps no archive: past dates answer an empty list. Cached 2 min (alerts) / 30 days (zones). |
@@ -285,8 +285,9 @@ interface LayerInfo {
 interface ForecastSummary {
   run_id: string; status: "running" | "ready" | "error";
   issued_ms: number; start_ms: number; horizon_h: number;
-  ensemble: "gfs025" | "ecmwf_ifs025" | "perturbed" | "none"; members: number;
+  ensemble: "gfs025" | "ecmwf_ifs025" | "ecmwf_aifs025" | "perturbed" | "none"; members: number;   // brief 7 adds AIFS
   file: string;                                        // "forecasts/{run_id}/forecast.json"
+  anchor?: string | null;                              // brief 7 (§5.5): the run's anchor, set when the run is ready
 }
 
 interface IncidentManifest {
@@ -357,8 +358,10 @@ interface ForecastManifest {
   run_id: string; incident_id: string; status: "running" | "ready" | "error"; error?: string;
   issued_ms: number; start_ms: number; horizon_h: number; time_origin_ms: number;
   model: { engine: "pyretechnics"; version: string; surface_lw_ratio_model: string; crown: boolean; spotting: boolean; spread_adjustment: number; grid_res_m: number };
-  weather: { source: string; ensemble: "gfs025" | "ecmwf_ifs025" | "perturbed" | "none"; members: number };
-  layers: { arrival_p10: LayerInfo; arrival_p50: LayerInfo; arrival_p90: LayerInfo; burn_probability: LayerInfo; flame_length_p50: LayerInfo };
+  weather: { source: string; ensemble: "gfs025" | "ecmwf_ifs025" | "ecmwf_aifs025" | "perturbed" | "none"; members: number;
+             drivers?: ForecastDriver[]; anchor?: string | null; anchor_label?: string | null };   // brief 7 (§5.5)
+  layers: { arrival_p10: LayerInfo; arrival_p50: LayerInfo; arrival_p90: LayerInfo; burn_probability: LayerInfo; flame_length_p50: LayerInfo;
+            burned_count_24h?: LayerInfo; burned_count_48h?: LayerInfo };                          // brief 7 (§5.5)
   series: { t_ms: number[]; area_acres_p10: number[]; area_acres_p50: number[]; area_acres_p90: number[]; ros_ch_per_h_p50: number[] };
   skill?: { lead_h: number; sorensen: number; observed_acres: number; forecast_acres_p50: number;
             growth_sorensen?: number | null }[];   // historical runs only; growth_sorensen: brief 3 (CONTRACT §14.12.7)
@@ -484,6 +487,83 @@ missing `status` (`unavailable` | `not_covered`) with `reason`. Strings: `fire3d
   edge on open ground: `not_covered` + `DEPTH_NO_EDGE`. Measured 2026-11-05: St Johns satellite water 479 km², median
   0.03 m, 90th percentile 0.46 m, max 6.0 m; Calcasieu forecast area 39 km², median 0.24 m, max 2.4 m.
 
+### 5.5 Weather models, model comparison, forecast record (brief 7, CONTRACT §18; PLAN-7 §3-§4)
+
+The exact shapes are TypeScript in `web/src/api/modelTypes.ts` (re-exported by `types.ts`), Python in the "Brief 7"
+section of `backend/fire3d/contracts.py`, both checked by `backend/tests/test_model_contracts.py`. Every change to a
+brief-5 or older fire type is additive and optional (a run made before brief 7 still validates).
+
+**The weather-model registry** (`backend/fire3d/weather/registry.py`) is the one place that names a weather model.
+Everything else (the Open-Meteo source, the forecast members, the fire run, the command line, validation, the API)
+reads it. The `EnsembleKind` literal (`contracts.py`, `types.ts`) is the registry's allowed ensemble ids plus
+`perturbed` and `none`, and a test holds both sides to the registry. Six rows ship, all allowed; a model the project
+may not use (WeatherNext, any Google data: BRIEF-7 decision 1a) has no row. The `allowed` / `not_allowed_reason`
+fields stay on the backend row so a later decision has a place, and everything that serves or lists models uses
+allowed rows only (`models(allowed_only=True)`).
+
+| id | label | issuer | family | role | members | grid km | step h | reach h | Open-Meteo `models=` | status |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `hrrr` | NOAA HRRR (3 km) | NOAA / NWS (NCEP) | physics | anchor | 1 | 3 | 1 | 48 | `gfs_hrrr` | default |
+| `rrfs_conus` | NOAA RRFS (3 km) | NOAA / NWS (NCEP) | physics | anchor | 1 | 3 | 1 | 84 | `ncep_rrfs_conus` | shadow |
+| `gfs_seamless` | NOAA GFS (13 km) | NOAA / NWS (NCEP) | physics | fill | 1 | 13 | 1 | 384 | `gfs_seamless` | default |
+| `gfs025` | GFS 31 | NOAA / NWS (NCEP) | physics | ensemble | 31 | 25 | 3 | 240 | `gfs025` | default |
+| `ecmwf_ifs025` | ECMWF 51 | ECMWF | physics | ensemble | 51 | 25 | 3 | 360 | `ecmwf_ifs025` | shown |
+| `ecmwf_aifs025` | ECMWF AIFS 51 (AI) | ECMWF | ai | ensemble | 51 | 25 | 6 | 360 | `ecmwf_aifs025` | shadow |
+
+Statuses are ordered shadow < shown < default; a run or record with several models takes the lowest. A `shadow` model
+is labelled "In testing: not yet scored" wherever its output appears, never appears in Public, and its run is never the
+run a view opens by default. Credits: NOAA rows "NOAA NCEP {HRRR | RRFS | GFS | GFS ensemble}, via Open-Meteo.com (CC
+BY 4.0)"; ECMWF rows the ECMWF CC BY 4.0 notice with `{year}` filled in from the run's issue time (PLAN-7 §6.1).
+
+**Changed fire types (additive):**
+
+```ts
+interface ForecastDriver {            // one weather model behind a run, from the registry row at run time
+  id: string; label: string; family: "physics" | "ai"; issuer: string; members: number; grid_km: number; step_h: number;
+  status: "shadow" | "shown" | "default"; credit: string; credit_url: string; init_ms: number | null;
+}
+// ForecastManifest.weather gains drivers?: ForecastDriver[] (the ensemble model; absent for perturbed / none and in
+//   runs made before brief 7), anchor?: string | null and anchor_label?: string | null ("NOAA HRRR (3 km)").
+// ForecastSummary (manifest.forecasts) gains anchor?: string | null, written when the run is ready.
+// ForecastLayers gains burned_count_24h? / burned_count_48h? (uint8: members burned by start + 24 / 48 h).
+```
+
+**The anchor** (§8.4) is the 3 km model a run's first hours lean on. It is `hrrr` while HRRR answers; `rrfs_conus`
+when HRRR returned no forecast hours for the window, or when Open-Meteo refused the combined HRRR + GFS request with a
+4xx answer (that chunk is then asked once more with GFS alone); `gfs_seamless` when neither 3 km model had hours. Every
+brief-7 run writes `weather.anchor` (never null) and its run summary's `anchor`; run warnings name an RRFS or GFS
+anchor in plain words (`weather/copy.py`). `sim/weather.npz` stores it too (older files read as `hrrr`). Historical
+windows never ask RRFS (Open-Meteo keeps no RRFS archive).
+
+**New answers:** `WeatherModelsResponse` (`GET /api/weather-models`), `ModelCompareResponse` (per model p10 / p50 /
+p90 bands of wind, humidity, temperature and rain at the fire, hourly to +240 h, and per local day the middle values
+of the physics-based and the AI family, compared only at 00, 06, 12 and 18 UTC, `thresholds.sample_hours_utc`),
+`FireWeatherOutlookResponse` (per local day and ensemble model: runs with at least one hour of humidity at or below
+15 % and wind at or above 6.7056 m/s, i.e. 15 mph, plus the highest middle-run FFWI), `LedgerRecord` /
+`LedgerListResponse` (the forecast record) and `Scorecard` (the 15-fire back-tests of
+`backend/fire3d/data/regional_accuracy.json` plus the live ledger counts, `historical_runs` counted apart). Model
+output is never an official envelope, and official products in the ledger are a separate block, never averaged with
+model output.
+
+**The forecast ledger** lives in `data/ledger/` (gitignored, like all of `data/`): `index.sqlite` (WAL, 5 s busy
+timeout), `records/<hazard>/<yyyy>/<mm>/<safe id>/record.json` plus compact payloads, `promotions.jsonl` and
+`removed.jsonl` (PLAN-7 §4.6). Every record has `mode` `live` (made before the period it covers) or `historical` (a
+back-test made afterwards). Config: `FIRE3D_LEDGER` (default on), `FIRE3D_LEDGER_MAX_MB` (1024; a warning at 80 %).
+
+**The download-cache cap** (`fire3d.http.trim_cache`): the folders `data/cache/http/`, `opera/`, `sentinel/` and
+`extras/sentinel2/` trim themselves, together, to `FIRE3D_CACHE_MAX_MB` (default 1024 MB): oldest written first, down
+to 90 % of the cap; an HTTP entry's `.bin` and `.json` go together; files younger than 10 minutes stay; it runs at most
+every 10 minutes after a cache write and by `fire3d.cli cache trim` (`cache status` lists every subfolder). It never
+touches `firms/` (the yearly FIRMS archives), `floods/` (inputs of flood bundles) or `open_meteo_usage.json`. Reading
+a cached file does not refresh its time, so "oldest" means "oldest written": a source that has been down longest can
+lose its last good copy first, which ends its stale-if-error fallback.
+
+**The secrets table** (`config.SECRETS`): one row per secret with its environment name, the only hosts it may go to,
+and whether it travels in the address (`url`, FIRMS) or a header (`header`, Earthdata's `Authorization`). Masking and
+the host check loop over it, so a third secret would be one row; none is added (the only secrets stay `FIRMS_MAP_KEY`
+and `EARTHDATA_TOKEN`). A request carrying `Authorization`, `X-Api-Key`, `X-Goog-Api-Key` or `Api-Key` to a host
+outside its secret's list is refused before it is sent.
+
 ## 6. HTTP API (Contract)
 
 FastAPI on port **8710** (`fire3d.api.app:app`). Vite proxies `/api` there by default (`VITE_API_TARGET` overrides).
@@ -498,7 +578,7 @@ and README.
 | GET | `/api/incidents?mode=live\|historical&min_acres=300&year=<current UTC year>&state=` | `{mode, updated_ms, incidents: IncidentListRow[], year?, sources}`. **Brief 3 (CONTRACT §14.1, §14.2):** the lower 48 states + DC from NIFC WFIGS, with CAL FIRE as the record in California (WFIGS adds only the California fires CAL FIRE does not list; a California fire is active when either agency says so; a CAL FIRE complex is one row). Live: every active wildfire in the lower 48, whatever its size, sorted by `detections_24h` then acres. Historical: the wildfires of `year` (default: the current UTC year) of `min_acres` (default 300) or more, by acres. Prescribed burns, complex parents outside California, Alaska, Hawaii and territories are never listed. `state` (USPS code) filters rows. `sources[]` (`ListSource`: `id` "calfire" \| "wfigs", `name`, `status` "available" \| "unavailable", `retrieved_ms`, `reason`, `stale`) says which lists answered and when Disaster Mapping fetched them; with WFIGS down only California (CAL FIRE) is listed, with CAL FIRE down California's WFIGS rows still list; `stale: true` when a list could not be refreshed and an older copy is shown (CONTRACT §14.16). Both lists down: 200 with the bundles on disk of listed fires only (never synthetic bundles or failed builds), both sources `unavailable` with one reason. A failed list is remembered for 60 s, so every answer stays within seconds during an outage (§14.16). gzip when the request accepts it (`Vary: Accept-Encoding`). Brief 2 text, still true for California: `{mode, updated_ms, incidents: IncidentListRow[], year?}`. Historical: CAL FIRE's list of `year` (default 2025; e.g. `year=2026` for the current season, refreshed every 30 min and overlaid with the fresher live-list records), default `min_acres=300`, sorted by acres desc; every row keeps mode `"historical"` (`is_active` says whether CAL FIRE still lists the fire as active; `/api/incidents/{id}` resolves such a fire as live); the response says which `year` it lists. Live: all active `Type ∈ {Wildfire, Fire}` incidents, sorted by `detections_24h` then acres (`year` is ignored). Rows (BRIEF-2) are `IncidentSummary` + `bbox_lonlat: [w, s, e, n] \| null`: the analysis area (`manifest.grid.bbox_lonlat`) of a ready bundle, else null. |
 | GET | `/api/incidents/{id}` | `{summary: IncidentSummary, manifest: IncidentManifest \| null, job: JobStatus \| null}` |
 | POST | `/api/incidents/{id}/build?force=false` | `JobStatus`. Builds or rebuilds the bundle in the background; returns the existing job if one is running. Brief 3 (CONTRACT §14.2): an id is buildable only when a CAL FIRE or NIFC WFIGS list knows it (never a manifest alone) and its state is in the lower 48 + DC: unknown id 404 "unknown incident"; Alaska, Hawaii or a territory 422 "Disaster Mapping does not support Alaska, Hawaii or US territories yet."; a local or synthetic bundle (`fixture-demo`, `fixture-east`) 409 "'{id}' is a local or synthetic bundle; it cannot be rebuilt." (a non-forced build of a ready one returns it untouched); the source lists unreachable (no list that answered knows the id) 503 "The fire lists could not be reached right now; try again later." (also `GET /api/incidents/{id}` of a listed fire without a bundle, the incident record and `/api/extras/*` by incident), never "a local or synthetic bundle". |
-| POST | `/api/incidents/{id}/forecast` body `{start_ms?: number, horizon_h?: number = 72, ensemble?: "auto" \| "gfs025" \| "ecmwf_ifs025" \| "perturbed" \| "none", members?: number}` | `JobStatus`. Default `start_ms`: live = `time_range.now_ms`, the latest observation of the fire: a confirmed satellite pass after the last detection counts (§8.3), so a fire that went quiet starts at the latest pass with its last mapped area, not at its last detection; historical = 24 h after ignition. `"auto"`: live → gfs025, historical → perturbed. |
+| POST | `/api/incidents/{id}/forecast` body `{start_ms?: number, horizon_h?: number = 72, ensemble?: "auto" \| "gfs025" \| "ecmwf_ifs025" \| "ecmwf_aifs025" \| "perturbed" \| "none", members?: number}` | `JobStatus`. Brief 7: `"ecmwf_aifs025"` (ECMWF AIFS, a shadow model) is accepted; `"weathernext"` and `"weathernext3"` stay 422 (no Google data); a request with `start_ms` is a back-test (ledger `mode: "historical"`). Default `start_ms`: live = `time_range.now_ms`, the latest observation of the fire: a confirmed satellite pass after the last detection counts (§8.3), so a fire that went quiet starts at the latest pass with its last mapped area, not at its last detection; historical = 24 h after ignition. `"auto"`: live → gfs025, historical → perturbed. |
 | GET | `/api/jobs/{job_id}` | `JobStatus` |
 | GET | `/api/bundles/{id}/{path:path}` | Static bundle files, gzip, `Cache-Control: no-cache` + ETag. Path traversal must be impossible. |
 | GET | `/api/incidents/{id}/aircraft?all=0` | `{updated_ms, source: "adsb.lol" \| "adsb.fi", radius_nm, aircraft: Aircraft[], note?}`. `source` names the provider that answered (adsb.fi is the fallback while adsb.lol is unreachable). Live incidents only (historical → empty list plus a note). Every provider failing or rate-limited → empty list plus a note (never an error status). Cached 10 s. |
@@ -550,6 +630,19 @@ interface Aircraft {
 | GET | `/api/official/flood-alerts?flood=<id>\|bbox=w,s,e,n&at_ms=` | `FloodAlertsResponse`: NWS flood products verbatim with issuer, own times, IANA zone and link, from the one national request the list uses (2 min); a flood: its own events (VTEC key, else CAP id) and attached watches; an area or point (w = e, s = n): every product touching it, watches included, with `covers_point`; zone-based products drawn from at most 20 NWS zone outlines, then whole counties (`ZONES_AS_COUNTIES`); `ALERTS_UNAVAILABLE` when NWS cannot be read (never `NO_PRODUCT`); a flood at a past time (`at_ms` older than 6 h): its archived products from the IEM archive (§8.10: every version sent by then, the event's own segment verbatim, `archived: true`, source IEM; `not_available_for_past_dates` before the flood's first product; `unavailable` when IEM cannot be read); an area at a past time `not_available_for_past_dates` (products are served per flood); 422 without `flood` or `bbox`. |
 | GET | `/api/official/river-gauges?flood=<id>\|bbox=\|lid=\|scope=national&min=action&series=0\|1&at_ms=` | `RiverGaugesResponse`: gauges, NWS flood categories and thresholds, USGS-measured readings (provisional), the official RFC forecast with its issue time; `bbox` and nearby gauges from the NWS `riv_gauges` map service (layer 0, and layer 15 for which are forecast points), NWPS per `lid` only; a nearby gauge's forecast is `rfc_max_forecast`'s when it is listed there, else null (`is_forecast_point` still says it has one; `?lid=` has it exactly); members fall back to the map's reading with `GAUGE_DETAIL_DOWN` when NWPS cannot be read; `bbox` of a point looks 10 km around it; 404 for a `lid` NOAA does not know; the fixture's fictional `ZZ…` gauges answer from its bundle; an `at_ms` older than 6 h (§8.10): a flood's member gauges or one `lid` with USGS's measured stage and flow around that time (provisional), NWS's flood stages of today (`THRESHOLDS_TODAY`), no forecast (`PAST_NO_FORECAST`), the reading's category `unknown`; an area `not_available_for_past_dates`; never today's readings for a past time; 422 without a scope. |
 | GET | `/api/official/local-alerts?...&hazard=fire\|flood`, `/api/extras/evacuations?...&hazard=fire\|flood` | The existing answers; `hazard` defaults to `fire` (byte-for-byte as before). `flood`: local messages about flood, water, levees or dams; Oregon's wildfire-only evacuation feed answers not-available (`OR_EVAC_FIRE_ONLY`); Cal OES `event_type` verbatim. |
+
+**Brief 7 routes (shapes in §5.5 and `web/src/api/modelTypes.ts`; CONTRACT §18.2).** The weather-model routes are
+in `backend/fire3d/api/weather_models.py`, the ledger routes in `backend/fire3d/api/ledger.py`; both routers are mounted
+by `api/app.py`. Model output only: nothing here is an official envelope, and none of it is shown in Public.
+
+| Method | Path | Response |
+|---|---|---|
+| GET | `/api/weather-models` | `WeatherModelsResponse` `{models: WeatherModelInfo[], anchor_order, served_ms}`: the registry's allowed rows (a not-allowed model is never served), `Cache-Control: public, max-age=3600`. |
+| GET | `/api/incidents/{id}/model-compare` | `ModelCompareResponse`. 404 as `/api/incidents/{id}` for an unknown id or no bundle; a historical fire answers 200 `state: "live_only"`; fixtures answer synthetic values (`source: "fixture:synthetic"`, no request). One fetch per live fire per 6 h (`MODEL_COMPARE_TTL_S`): 4 Open-Meteo requests, plus RRFS only when HRRR has no forecast hours; it runs when someone opens the Analysis view, never in the background. `no-cache`. |
+| GET | `/api/incidents/{id}/fire-weather-outlook` | `FireWeatherOutlookResponse`: 10 local days, from the same fetch and with the same rules. |
+| GET | `/api/scorecard` | `Scorecard`. Works with an empty or missing ledger and with `FIRE3D_LEDGER=0`; live counts use `mode: "live"` records only. `no-cache`. |
+| GET | `/api/ledger?hazard=&where=&product=&model=&kind=&mode=&limit=50&cursor=` | `LedgerListResponse`, newest `issued_ms` first; each filter optional and exact; `limit` 1-200; removed records hidden; 422 on a bad value. |
+| GET | `/api/ledger/{record_id:path}` | `LedgerRecord`; 404 for an unknown or removed id. |
 
 Official endpoints (BRIEF-2; built in `backend/fire3d/api/official.py`, details in `docs/redesign/CONTRACT.md` §13). An upstream failure is not an HTTP error: they answer 200 with `status: "unavailable"` (or `"not_available_for_past_dates"` for the archive). Errors: 400 bad id, 404 unknown incident, 422 bad query, 429 Disaster Mapping's own request limit (NWS 30/min, IEM 30/min). JSON is `Cache-Control: no-store`.
 

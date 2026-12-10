@@ -30,6 +30,7 @@ export const CATEGORY_LABEL: Record<AircraftCategory, string> = {
 export const ENSEMBLE_LABEL: Record<EnsembleKind, string> = {
   gfs025: 'GFS 0.25° ensemble',
   ecmwf_ifs025: 'ECMWF IFS 0.25° ensemble',
+  ecmwf_aifs025: 'ECMWF AIFS 0.25° ensemble (AI)', // brief 7 (PLAN-7 6.2); web-model-compare moves these to models/labels.ts
   perturbed: 'Perturbed HRRR',
   none: 'Deterministic',
 }
@@ -37,6 +38,7 @@ export const ENSEMBLE_LABEL: Record<EnsembleKind, string> = {
 export const ENSEMBLE_SHORT: Record<EnsembleKind, string> = {
   gfs025: 'GFS',
   ecmwf_ifs025: 'ECMWF',
+  ecmwf_aifs025: 'AIFS',
   perturbed: 'Perturbed',
   none: 'None',
 }
