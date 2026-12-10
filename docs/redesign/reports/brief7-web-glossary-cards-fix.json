@@ -1,0 +1,126 @@
+{
+ "role": "web-glossary-cards-fix",
+ "brief": 7,
+ "status": "done",
+ "summary": "Verified all four assigned findings (R1, R2, R3 minor; R7 nit) in code and in the browser, and fixed them. Also fixed two small nits from the same review in this role's own files (R5, R8). R1: before a dotted word or 'Words explained' in a card opens the glossary, focus moves to the card's 'i' (ui/layerinfo/cardFocus.ts, from the card body's click capture). Esc or Back on the glossary now returns focus to the 'i' on desktop and on phones; a new-tab click leaves focus alone. R2: the Forensic row 'i' is 32 x 32 px on touch screens (a touch rule after its 20 px desktop rule); rows stay 30 px and the columns keep their widths. R3: 'Shown: {time}' on the Forensic forecast card (run issue time), the Public flood key's FEMA floodplain (effective dates) and, by the same PLAN-7 §6.5 rule, its NWS forecast area (issue time), and the Command flood legend's floodplain chip (ui/layerinfo/shownTimes.ts). R5: the 'i' has an empty title, so a legend row's native tooltip no longer shows over it. R7: the wording guard covers every glossaryCopy.ts string, the section headings and the card buttons; the as-built note lists the file as deviation 9. R8: a glossary section button scrolls to its heading and focuses it, with a keyboard-only ring. Not changed: R4 (optional; a design choice, accepted as documented) and R6 (a decision for the orchestrator on CONTRACT §18.0).",
+ "commits": [
+  "940e663 brief 7 web-glossary-cards-fix: review fixes R1, R2, R3, R5, R7, R8",
+  "62420f2 brief 7 web-glossary-cards-fix: heading focus ring clears the words; screenshots",
+  "(final) brief 7 web-glossary-cards-fix: review Fixes section and report"
+ ],
+ "files": [
+  "web/src/ui/layerinfo/cardFocus.ts",
+  "web/src/ui/layerinfo/shownTimes.ts",
+  "web/src/ui/layerinfo/shownTimes.test.ts",
+  "web/src/ui/layerinfo/LayerInfoCard.tsx",
+  "web/src/ui/layerinfo/LayerInfoButton.tsx",
+  "web/src/ui/layerinfo/layerInfo.test.ts",
+  "web/src/ui/LayersTab.tsx",
+  "web/src/ui/public/FloodKey.tsx",
+  "web/src/map/FloodLegend.tsx",
+  "web/src/ui/glossary/GlossaryPage.tsx",
+  "web/src/ui/glossary/glossaryPageModel.ts",
+  "web/src/ui/glossary/GlossaryPage.test.ts",
+  "web/src/styles/layerinfo.css",
+  "web/src/styles/glossary.css",
+  "docs/redesign/contract7/web-glossary-cards.md",
+  "docs/redesign/reviews-7/web-glossary-cards.md",
+  "docs/redesign/shots-7/web-glossary-cards-fix/",
+  "docs/redesign/reports/brief7-web-glossary-cards-fix.json"
+ ],
+ "findings": [
+  {
+   "id": "R1",
+   "severity": "minor",
+   "outcome": "fixed",
+   "how": "cardFocus.ts focusOpenerFirst moves focus to the card's 'i' before a card link opens the glossary in this tab; LayerInfoCardBody calls it from a click capture (before Term's own click), HowToReadPanel shares opensInPlace with it.",
+   "test": "layerInfo.test.ts: focus moves only for a plain click on a card glossary link; never for other clicks, a new-tab click or no anchor; the selector matches the rendered card.",
+   "browser": "Command fixture-demo desktop: keyboard and mouse, 'Words explained' and dotted words, Esc and Back: focus returns to the 'i' every time. Phone 390 px (sheet over the Layers drawer): same."
+  },
+  {
+   "id": "R2",
+   "severity": "minor",
+   "outcome": "fixed",
+   "how": "layerinfo.css: @media (pointer: coarse) { .lrow-name > .li-btn { 32 x 32, margin -6px -4px } } after the desktop rule.",
+   "test": "layerInfo.test.ts: the touch rule exists after the desktop rule; every more specific sized 'i' rule under 32 px has a later touch rule of 32 px or more.",
+   "browser": "Forensic 1180 x 820: touch 18 x 32x32, desktop 18 x 20x20, rows 30 px, column widths unchanged."
+  },
+  {
+   "id": "R3",
+   "severity": "minor",
+   "outcome": "fixed",
+   "how": "shownTimes.ts forensicShown (LayersTab forecast row) and floodKeyShown (FloodKey: item time, FEMA effective dates, NWS forecast issue time); FloodLegend floodplain chip passes nfhlEffective(nfhl, zone).",
+   "test": "shownTimes.test.ts: helpers, and the wiring of LayersTab, FloodKey and FloodLegend with a stub 'i' (Forensic and Command floodplain tests fail without the fix).",
+   "browser": "Forensic forecast: 'Shown: Dec 10, 08:02 PST.'; Public floodplain and Command floodplain chip: 'Shown: Sep 25, 2010–Aug 2, 2021.'; Public forecast area: 'Shown: Dec 10, 7:00 AM MST.'"
+  },
+  {
+   "id": "R5",
+   "severity": "nit",
+   "outcome": "fixed",
+   "how": "LayerInfoButton renders title=\"\" (HTML: an empty title cancels the ancestors' advisory text).",
+   "test": "layerInfo.test.ts checks title=\"\".",
+   "browser": "not verifiable headless (native tooltip); by reading the code and the HTML rule."
+  },
+  {
+   "id": "R7",
+   "severity": "nit",
+   "outcome": "fixed",
+   "how": "Wording guard over every glossaryCopy.ts export (strings and samples of each function), GLOSSARY_GROUPS titles, CLOSE_CARD and the 'i' name; as-built note deviation 9.",
+   "test": "layerInfo.test.ts (a new export without a sample fails)."
+  },
+  {
+   "id": "R8",
+   "severity": "nit",
+   "outcome": "fixed",
+   "how": "glossaryPageModel.ts jumpToSection scrolls then focuses the section h2 (tabIndex -1); glossary.css draws a keyboard-only ring just outside the heading.",
+   "test": "GlossaryPage.test.ts: tabindex on every heading in order; scroll then focus; a missing heading does nothing.",
+   "browser": "Enter on 'Floods and rivers' focuses h2#gl-group-flood; the next Tab goes into the flood words; a mouse click shows no ring."
+  },
+  {
+   "id": "R4",
+   "severity": "nit",
+   "outcome": "not changed",
+   "why": "Optional suggestion; documented deviation 2 that the review accepts; the 'i' card's 'Words explained' link reaches the word on touch. Dropping the dotted style by device is a design decision, not a plain fix."
+  },
+  {
+   "id": "R6",
+   "severity": "nit",
+   "outcome": "not changed",
+   "why": "Addressed to the orchestrator: the role followed PLAN-7 §6.5 and D17; it needs a decision on CONTRACT §18.0 (make rrfs model-only, or note the glossary entry as allowed)."
+  }
+ ],
+ "verification": {
+  "web_typecheck": "pass",
+  "web_lint": "pass, 55 warnings all in src/scene (baseline, none added)",
+  "web_test": "pass, 171 files, 2172 passed, 3 skipped",
+  "web_build": "pass",
+  "backend_pytest": "pass, 1686 passed, 9 skipped (no backend file changed)",
+  "browser": "SwiftShader on API 8743 / web 5223 with fixture-demo and fixture-flood (FIRE3D_LIVE=0); both servers stopped by PID",
+  "secret_scan": "count-only over the changed files: FIRMS_MAP_KEY value 0, secret assignments 0, Google/WeatherNext 0, Nominatim 0, reference demo name 0",
+  "live_requests": "none: no Open-Meteo, FIRMS or Earthdata request was needed or made"
+ },
+ "screenshots": [
+  "docs/redesign/shots-7/web-glossary-cards-fix/r1-focus-back-on-i-after-glossary.png",
+  "docs/redesign/shots-7/web-glossary-cards-fix/r2-forensic-i-32px-touch.png",
+  "docs/redesign/shots-7/web-glossary-cards-fix/r3-forensic-forecast-card-shown.png",
+  "docs/redesign/shots-7/web-glossary-cards-fix/r3-public-flood-floodplain-card-shown.png",
+  "docs/redesign/shots-7/web-glossary-cards-fix/r3-public-flood-forecast-area-card-shown.png",
+  "docs/redesign/shots-7/web-glossary-cards-fix/r3-command-flood-floodplain-card-shown.png",
+  "docs/redesign/shots-7/web-glossary-cards-fix/r8-glossary-section-heading-focus.png"
+ ],
+ "contract_deviations": [
+  "glossaryCopy.ts is a third strings file beyond CONTRACT §18.6 (now deviation 9 in the as-built note, covered by the wording guard).",
+  "Glossary section buttons move focus to the section heading (deviation 10), beyond PLAN-7's text but in line with §7.4 keyboard rules."
+ ],
+ "known_issues": [
+  "R5 cannot be checked in a headless browser (native tooltips are not drawn); it rests on the HTML rule for an empty title and a markup test.",
+  "Forensic fire rows other than the forecast still pass no 'Shown' time: each has no single time of its own in that tab.",
+  "Command's flood chips give a day only ('Shown: Dec 10.'), as they already did for the satellite and forecast area; Public's key gives day and time."
+ ],
+ "cross_role_requests": [],
+ "notes_for_integrator": [
+  "R6 needs a decision on CONTRACT §18.0 versus PLAN-7 §6.5 / D17 for the RRFS glossary entry in Public.",
+  "ui/page/PageHost.test.ts (web-foundations) still spells the reference demo's name inside a regex; the review passed this to the final check."
+ ],
+ "remaining_work": "none for this role"
+}

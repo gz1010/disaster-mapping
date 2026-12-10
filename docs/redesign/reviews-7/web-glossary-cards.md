@@ -242,3 +242,60 @@ All of these are in the role's own files.
 - **Outside this role:** `ui/page/PageHost.test.ts:126` and `:145` (web-foundations, from `d2435b8` / `3c0b804`)
   spell the banned reference-demo name literally inside a regex. This role's own guard builds the name from parts. I
   am passing this to the final check; it is not counted above.
+
+## Fixes
+
+- **Fixer role:** `web-glossary-cards-fix`, 2026-12-10, branch `claude/cool-mayer-ki7to6`.
+- **Commits:**
+  - `940e663`: the code fixes for R1, R2, R3, R5, R7 and R8, their tests, and the as-built note;
+  - `62420f2`: a cleaner keyboard ring on the section headings (R8) and the screenshots;
+  - the commit that adds this section and the report `docs/redesign/reports/brief7-web-glossary-cards-fix.json`.
+- **Ports used:** API 8743 and web 5223, both stopped by PID afterwards. All checks ran on fixture data
+  (`FIRE3D_LIVE=0`). I made no Open-Meteo, FIRMS or Earthdata request.
+
+### What was fixed
+
+| Finding | Fix | Test | Checked in the browser |
+|---|---|---|---|
+| **R1** (minor): focus lands on "More" after card → glossary → back | New `ui/layerinfo/cardFocus.ts`. A click capture on the card body (`LayerInfoCard.tsx`) calls `focusOpenerFirst`: when a dotted word or "Words explained: … ›" opens the glossary in this tab, focus moves to the card's "i" first (no scroll). The page then remembers the "i" as its opener, and the "i" stays in the document. A Ctrl / Cmd / Shift / Alt click or a middle click (a new tab) leaves focus alone. `HowToReadPanel` uses the same `opensInPlace` test as `Term.tsx`. | `layerInfo.test.ts`: the helper moves focus only for a plain click on a card link, never for other clicks or a new tab; the selector names what the card renders. | Command `fixture-demo`, desktop: Enter on the Observed fire "i", then Enter on "Words explained" or on a dotted word, or a mouse click on either, then Esc: focus is on `button.li-btn[observed]` (or `[perimeters]`) every time. Back (browser history) does the same. Phone (390 px, touch, Layers drawer, bottom sheet): the same for the perimeters and forecast "i". No tooltip stays over the glossary page; after Esc the "i" shows its own tip "How to read: Observed fire", as after closing a card with Esc. |
+| **R2** (minor): the Forensic "i" stays 20 px on touch screens | `styles/layerinfo.css`: `@media (pointer: coarse) { .lrow-name > .li-btn { width: 32px; height: 32px; margin: -6px -4px } }`, after the 20 px desktop rule. | `layerInfo.test.ts`: the touch rule exists and comes after the desktop rule. Any other rule that sizes the "i" under 32 px must also have a later touch rule of 32 px or more. | Forensic `fixture-demo`, 1180 × 820: with touch (`pointer: coarse`), all 18 "i" are 32 × 32. Without touch, they are 20 × 20. Rows stay 30 px high both ways, and the column widths are unchanged (18 / 26 / 115 / 60 / 32 px). |
+| **R3** (minor): three cards leave out a time the app has | New `ui/layerinfo/shownTimes.ts`. `forensicShown` gives the Forensic forecast row the run's issue time (`ui/LayersTab.tsx`), in the same format as Command's Layers drawer. `floodKeyShown` gives the Public flood key its times (`ui/public/FloodKey.tsx`): FEMA's effective dates for the floodplain and, by the same §6.5 rule, the NWS forecast area's issue time, whose item said "issued {time}" while its card did not. Command's floodplain chip (`map/FloodLegend.tsx`) passes `nfhlEffective(nfhl, zone)`. | New `shownTimes.test.ts`: the helpers, then each row's wiring, with the "i" replaced by a stub that shows the `shown` it gets. I checked that the Forensic and Command floodplain tests fail without the fix. | Forensic forecast card: "Made at the run's issue time, … Shown: Dec 10, 08:02 PST." Public floodplain: "The map's effective date. Shown: Sep 25, 2010–Aug 2, 2021." Public forecast area: "The forecast's reference time. Shown: Dec 10, 7:00 AM MST." Command floodplain chip: "Shown: Sep 25, 2010–Aug 2, 2021." |
+| **R5** (nit): two tooltips on two legend "i" | `LayerInfoButton` has `title=""`. In HTML, an empty title says the ancestors' advisory text does not apply, so the row's native `<li title>` no longer shows over the "i". The row's own words keep their native tip. This also covers the Command flood chips whose `<li title>` carries a layer's state. | `layerInfo.test.ts`: the button renders `title=""`. | Read only: a native tooltip cannot be captured in a headless screenshot (the same limit as the review). |
+| **R7** (nit): `glossaryCopy.ts` is not in CONTRACT §18.6 or the wording guard | The wording guard (`layerInfo.test.ts`) now checks every string that `glossaryCopy.ts` exports, a sample of each of its functions, the section headings `GLOSSARY_GROUPS`, the close button's word and the "i"'s name. A new export without a sample fails the test. The as-built note lists the file as deviation 9. | the guard itself | — |
+| **R8** (nit): section buttons scroll but leave focus behind | `glossaryPageModel.ts` `jumpToSection` scrolls to the heading (smooth unless reduced motion), then focuses it without a second scroll. The section `h2` has `tabIndex={-1}`. A keyboard-only ring is drawn a little outside the heading. | `GlossaryPage.test.ts`: every heading has `tabindex="-1"` in page order; the order of scrolling and focusing; a missing heading does nothing. | Enter on "Floods and rivers": focus is on `h2#gl-group-flood`. The next Tab goes to the flood section's first link. A mouse click moves focus with no ring. |
+
+The as-built note `docs/redesign/contract7/web-glossary-cards.md` now has:
+- the new files;
+- the shown-time column for `LayersTab`, `FloodKey` and `FloodLegend`;
+- the 32 px touch rule for Forensic;
+- the empty `title`;
+- the focus step;
+- deviations 9 (`glossaryCopy.ts`) and 10 (section focus).
+
+The role's report listed a known issue: "Forensic fire rows pass no 'Shown' time". That no longer holds for the
+forecast row. The other Forensic fire rows still pass none, because each of them has no single time of its own.
+
+### What was not fixed, and why
+
+- **R4 (nit, optional): dotted row names on touch screens.** Not changed:
+  - The review accepts it as documented (deviation 2), and the "i" card's "Words explained" link reaches the word on any
+    screen.
+  - Dropping the dotted style only on touch would make the same word look different by device. Whether that is better
+    is a design decision, not a plain fix.
+- **R6 (nit): RRFS listed in Public.** The review addresses this to the orchestrator. The role followed PLAN-7 §6.5 and
+  D17, so it needs a decision on CONTRACT §18.0, not a code change here.
+- **Outside this role:** the banned reference-demo name spelled inside a regex in `ui/page/PageHost.test.ts` belongs to
+  web-foundations. It stays a note for the final check.
+
+### Gates after the fixes
+
+| Check | Result |
+|---|---|
+| `cd web && npm run typecheck` | pass |
+| `npm run lint` | pass. 55 warnings, all in `src/scene` (the baseline; none added) |
+| `npm test` | pass. 171 files, 2172 passed, 3 skipped |
+| `npm run build` | pass |
+| `cd backend && uv run pytest -q` | pass. 1686 passed, 9 skipped. This role changed no backend file |
+| Secret and wording scan of the changed files (count only) | the `FIRMS_MAP_KEY` value: 0. Secret assignments: 0. Google / WeatherNext: 0. Nominatim: 0. The reference demo's name: 0 |
+
+Screenshots (cropped): `docs/redesign/shots-7/web-glossary-cards-fix/`.
