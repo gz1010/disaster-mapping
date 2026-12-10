@@ -366,15 +366,33 @@ def load_member_weathers(bundle_dir: Path, start_ms: int, horizon_h: int, ensemb
     return mws, kind, source, warnings
 
 
+def _add_fallback_anchor_note(bdir: Path, det_source: str, anchor: str, reaches_forecast: bool,
+                              warnings: list[str]) -> None:
+    """Members built from weather.json fetched nothing, so no anchor sentence was written: add it (review R2; PLAN-7
+    6.1, risk R2: RRFS or GFS use is never silent). Synthetic fixtures carry none."""
+    try:
+        from ..build import weather_bundle
+    except ImportError:          # the weather module itself is unavailable: nothing to say more than the fallback
+        return
+    if det_source.startswith("fixture") or weather_bundle.has_anchor_note(warnings):
+        return
+    note = weather_bundle.anchor_note(anchor, reaches_forecast, fbundle.load_manifest(bdir))
+    if note:
+        warnings.append(f"weather: {note}")
+
+
 def load_member_weathers_anchored(bundle_dir: Path, start_ms: int, horizon_h: int, ensemble: str,
                                   members: int | None = None) -> tuple[list[MemberWeather], str, str, list[str], str]:
     """As :func:`load_member_weathers`, plus the run's anchor (a registry id, never empty; brief 7)."""
     bdir = Path(bundle_dir)
     warnings: list[str] = []
     det_source = "unknown"
+    det_ff: int | None = None              # weather.json's first forecast hour (None: an all-past window)
     try:
-        det_source = str(fbundle.read_json(bdir / "weather.json").get("source") or det_source)
-    except (OSError, ValueError):
+        wj = fbundle.read_json(bdir / "weather.json")
+        det_source = str(wj.get("source") or det_source)
+        det_ff = int(wj["forecast_from_ms"]) if wj.get("forecast_from_ms") is not None else None
+    except (OSError, ValueError, TypeError, AttributeError):
         pass
     mws: list[MemberWeather] | None = None
     kind = ensemble
@@ -403,6 +421,8 @@ def load_member_weathers_anchored(bundle_dir: Path, start_ms: int, horizon_h: in
                                 f"({config.mask_secrets(e2)})") from e2
         warnings.append(f"ensemble weather {ensemble!r} unavailable ({msg[:160]}); used {kind} members built from weather.json")
         source = f"{det_source}+perturbed(fallback)" if kind == "perturbed" else f"{det_source}(fallback)"
+        reaches = det_ff is not None and int(start_ms) + int(horizon_h) * config.MS_PER_H >= det_ff
+        _add_fallback_anchor_note(bdir, det_source, anchor, reaches, warnings)
         return mws[: members or len(mws)], kind, source, warnings, anchor
     if kind not in registry.ensemble_kinds():
         kind = _infer_ensemble(ensemble, mws)

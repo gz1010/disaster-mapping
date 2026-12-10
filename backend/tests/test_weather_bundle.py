@@ -480,3 +480,50 @@ def test_members_carry_driver_and_anchor(live) -> None:
     # no anchor hour in the run's window (HRRR ended before it): the run's anchor is the fill
     gone = FakeSource(ctx.fire_grid, hrrr_until=floor_hour_ms(NOW) - 400 * HOUR_MS, forecast_from=floor_hour_ms(NOW) + HOUR_MS)
     assert WB.member_weathers(ctx.bundle_dir, NOW, 24, "none", source=gone).anchor == registry.fill_id()
+
+
+# --- review R2: stored weather carries the run's anchor sentence (nothing was fetched, so the source wrote none) ----
+def test_members_on_stored_weather_name_their_anchor(tmp_data_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from fire3d.weather import copy as wcopy
+
+    monkeypatch.setattr(WB, "now_ms", lambda: NOW)
+    monkeypatch.setattr(WB, "water_year_precip", _fake_water_year_precip)
+    rrfs, fill = registry.anchor_ids()[1], registry.fill_id()
+    ff = floor_hour_ms(NOW) + HOUR_MS
+
+    def said(ml) -> list[str]:
+        return [w for w in ml.warnings if any(s in w for s in wcopy.ANCHOR_WARNINGS)]
+
+    ctx, _ = make_ctx(tmp_data_dir, "live", NOW - 2 * DAY_MS)
+    WB.build_weather(ctx, source=FakeSource(ctx.fire_grid, hrrr_until=ff + 80 * HOUR_MS, forecast_from=ff, anchor=rrfs))
+    # stored weather fetched just now (the build's fake answers with fetched_ms = NOW): reused, nothing fetched
+    src = FakeSource(ctx.fire_grid, fail=True, ens=False)
+    ml = WB.member_weathers(ctx.bundle_dir, NOW, 24, "none", source=src)
+    assert not [c for c in src.calls if c[0] == "det"] and ml.anchor == rrfs
+    assert said(ml) == [wcopy.ANCHOR_RRFS_USED]
+    # the fetch fails, the stored weather is used: the sentence too, once
+    monkeypatch.setattr(WB.config, "LIVE_WEATHER_REFETCH_S", 0.0)
+    ml = WB.member_weathers(ctx.bundle_dir, NOW, 24, "none", source=src)
+    assert [c[0] for c in src.calls] == ["det"] and any("fetch failed" in w for w in ml.warnings)
+    assert ml.anchor == rrfs and said(ml) == [wcopy.ANCHOR_RRFS_USED]
+    # a fresh fetch: the source's own warnings are used, nothing is added (the fake writes no anchor sentence)
+    fresh = FakeSource(ctx.fire_grid, hrrr_until=ff + 80 * HOUR_MS, forecast_from=ff, anchor=rrfs)
+    assert said(WB.member_weathers(ctx.bundle_dir, NOW, 24, "none", source=fresh)) == []
+    # GFS alone over forecast hours
+    ctx2, _ = make_ctx(tmp_data_dir / "g", "live", NOW - 2 * DAY_MS)
+    WB.build_weather(ctx2, source=FakeSource(ctx2.fire_grid, hrrr_until=ff, forecast_from=ff, anchor=fill))
+    ml2 = WB.member_weathers(ctx2.bundle_dir, NOW, 24, "none", source=FakeSource(ctx2.fire_grid, fail=True))
+    assert ml2.anchor == fill and said(ml2) == [wcopy.ANCHOR_GFS_ONLY]
+
+
+def test_anchor_note_rules() -> None:
+    from fire3d.weather import copy as wcopy
+
+    rrfs, fill, hrrr = registry.anchor_ids()[1], registry.fill_id(), registry.anchor_ids()[0]
+    assert WB.anchor_note(rrfs, True) == wcopy.ANCHOR_RRFS_USED
+    assert WB.anchor_note(rrfs, True, {"warnings": [WB.WARN_PREFIX + wcopy.ANCHOR_RRFS_AFTER_ERROR]}) == \
+        wcopy.ANCHOR_RRFS_AFTER_ERROR
+    assert WB.anchor_note(fill, True) == wcopy.ANCHOR_GFS_ONLY
+    assert WB.anchor_note(fill, False) is None                      # a past window filled by GFS: nothing to say
+    assert WB.anchor_note(hrrr, True) is None
+    assert WB.has_anchor_note(["weather: " + wcopy.ANCHOR_GFS_ONLY]) and not WB.has_anchor_note(["other"])

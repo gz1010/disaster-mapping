@@ -41,6 +41,7 @@ from ..spread.moisture import (daily_gsi, dead_fuel_moisture, ffwi, greenup_frac
                                live_fuel_moisture)
 from ..timeutil import DAY_MS, HOUR_MS, floor_hour_ms, local_month, ms_to_iso, now_ms, zone_of
 from ..types import BuildContext, MemberWeather
+from ..weather import copy as wcopy
 from ..weather import registry
 
 log = logging.getLogger(__name__)
@@ -740,11 +741,43 @@ def bias_corrected_members(gw: GridWeather, ens: dict, n: int, warnings: list[st
     return out
 
 
+def anchor_note(anchor: str, reaches_forecast: bool, manifest: dict | None = None) -> str | None:
+    """The :mod:`fire3d.weather.copy` sentence a run anchored on ``anchor`` carries (PLAN-7 6.1; risk R2: RRFS or GFS
+    use is never silent), for weather that was not fetched for this run, so the source wrote none (review R2):
+
+    - RRFS: ``ANCHOR_RRFS_AFTER_ERROR`` when the build that stored the weather said so (``manifest`` warnings), else
+      ``ANCHOR_RRFS_USED``;
+    - the fill model (GFS) when the run's window reaches forecast hours: ``ANCHOR_GFS_ONLY``;
+    - otherwise (HRRR, or GFS / ERA5 over a past window) None."""
+    if anchor in registry.anchor_ids()[1:]:
+        said = " ".join(str(w) for w in ((manifest or {}).get("warnings") or []))
+        return wcopy.ANCHOR_RRFS_AFTER_ERROR if wcopy.ANCHOR_RRFS_AFTER_ERROR in said else wcopy.ANCHOR_RRFS_USED
+    if anchor == registry.fill_id() and reaches_forecast:
+        return wcopy.ANCHOR_GFS_ONLY
+    return None
+
+
+def has_anchor_note(warnings: Iterable[str]) -> bool:
+    """True when one of the anchor sentences is already among ``warnings`` (with or without a prefix)."""
+    return any(s in str(w) for w in warnings for s in wcopy.ANCHOR_WARNINGS)
+
+
+def _note_stored_anchor(gw: GridWeather, b_ms: int, manifest: dict, warnings: list[str]) -> None:
+    """Add the anchor sentence for a run on stored weather (``gw`` already windowed; nothing was fetched)."""
+    if gw.synthetic or has_anchor_note(warnings):
+        return
+    ff = gw.forecast_from_ms
+    note = anchor_note(gw.run_anchor(), ff is not None and int(b_ms) >= int(ff), manifest)
+    if note:
+        warnings.append(note)
+
+
 def deterministic_grid(bdir: Path, manifest: dict, a_ms: int, b_ms: int, source: WeatherSource, warnings: list[str],
                        *, prefer_fresh: bool = False) -> GridWeather:
     """Deterministic 4 x 4 weather on ``[a, b]``: the bundle's stored weather when it covers the window (always for
     the synthetic fixtures), else a fetch through ``source`` (cached); falls back to the stored weather with the
-    nearest hour held if the fetch fails. ``prefer_fresh`` (live) fetches even when the stored data cover it."""
+    nearest hour held if the fetch fails. ``prefer_fresh`` (live) fetches even when the stored data cover it.
+    Stored weather (either way) adds the run's anchor sentence (:func:`anchor_note`), which only a fetch writes."""
     stored = load_grid_weather(bdir)
     covers = stored is not None and int(stored.t_ms[0]) <= a_ms and int(stored.t_ms[-1]) >= b_ms
     if covers and prefer_fresh and stored is not None and not stored.synthetic:
@@ -760,6 +793,7 @@ def deterministic_grid(bdir: Path, manifest: dict, a_ms: int, b_ms: int, source:
         gw, held = stored.window(a_ms, b_ms)
         if held:
             warnings.append(f"bundle weather misses {held} h of {ms_to_iso(a_ms)} .. {ms_to_iso(b_ms)}; nearest hour held")
+        _note_stored_anchor(gw, b_ms, manifest, warnings)
         return gw
     _, fire = grids_from_manifest(manifest)
     try:
@@ -773,6 +807,7 @@ def deterministic_grid(bdir: Path, manifest: dict, a_ms: int, b_ms: int, source:
             raise WeatherError(f"no weather for {ms_to_iso(a_ms)} .. {ms_to_iso(b_ms)}: {msg}") from e
         gw, held = stored.window(a_ms, b_ms)
         warnings.append(f"weather fetch failed ({msg}); using the bundle weather" + (f" with {held} h held from the nearest hour" if held else ""))
+        _note_stored_anchor(gw, b_ms, manifest, warnings)
         return gw
 
 

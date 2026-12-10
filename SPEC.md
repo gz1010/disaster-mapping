@@ -532,7 +532,8 @@ interface ForecastDriver {            // one weather model behind a run, from th
 when HRRR returned no forecast hours for the window, or when Open-Meteo refused the combined HRRR + GFS request with an
 HTTP 400 error answer (that chunk is then asked once more with GFS alone); `gfs_seamless` when neither 3 km model had hours. Every
 brief-7 run writes `weather.anchor` (never null) and its run summary's `anchor`; run warnings name an RRFS or GFS
-anchor in plain words (`weather/copy.py`). `sim/weather.npz` stores it too (older files read as `hrrr`). Historical
+anchor in plain words (`weather/copy.py`), also when the run reuses stored bundle weather and fetches nothing (the
+sentence of the build that stored it; GFS only when the run reaches forecast hours). `sim/weather.npz` stores it too (older files read as `hrrr`). Historical
 windows never ask RRFS (Open-Meteo keeps no RRFS archive).
 
 **New answers:** `WeatherModelsResponse` (`GET /api/weather-models`), `ModelCompareResponse` (per model p10 / p50 /

@@ -285,3 +285,91 @@ def test_running_summary_has_no_anchor() -> None:
     assert "anchor" not in ensemble._summary_entry("fc-x", "running", 5, setup, 1)
     assert ensemble._summary_entry("fc-x", "ready", 5, setup, 1)["anchor"] == "x"
     assert "anchor" not in ensemble._summary_entry("fc-x", "error", 5, setup, 1)
+
+
+# --- review R2 (brief 7): a run on stored weather still says which anchor it used (PLAN-7 6.1, risk R2) ------------
+def _stored_weather_bundle(tmp_data_dir, monkeypatch, src_bundle, anchor: str, *, manifest_warning: str | None = None):
+    """A copy of fixture-live whose sim/weather.npz looks like real Open-Meteo weather anchored on ``anchor``, fetched
+    10 minutes before the bundle's "now" (so a live run reuses it and fetches nothing). No request may go out."""
+    import shutil
+    from dataclasses import replace
+
+    import httpx
+
+    from fire3d import http as fhttp
+    from fire3d.weather import registry
+
+    bdir = tmp_data_dir / "incidents" / f"stored-{anchor}"
+    shutil.copytree(src_bundle, bdir)
+    now = int(bundle.load_manifest(bdir)["time_range"]["now_ms"])
+    gw = weather_bundle.load_grid_weather(bdir)
+    ff = int(gw.forecast_from_ms)
+    tokens = {registry.anchor_ids()[0]: "gfs_hrrr+gfs_seamless", registry.fill_id(): "gfs_hrrr+gfs_seamless"}
+    source = "open-meteo:" + tokens.get(anchor, "gfs_hrrr+ncep_rrfs_conus+gfs_seamless")
+    mask = gw.t_ms < (ff if anchor == registry.fill_id() else ff + 80 * H)
+    weather_bundle.save_grid_weather(bdir, replace(gw, source=source, anchor=anchor, hrrr=mask, fetched_ms=now - 10 * 60_000))
+    if manifest_warning:
+        bundle.update_manifest(bdir, lambda m: m.__setitem__("warnings", [*m.get("warnings", []), manifest_warning]))
+    monkeypatch.setattr(weather_bundle, "now_ms", lambda: now)
+    monkeypatch.setattr(weather_bundle, "live_moisture_for", lambda *a, **k: (1.0, 1.2, "test moisture"))
+
+    def no_network(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"unexpected request to {request.url.host}")
+
+    monkeypatch.setattr(fhttp, "_transport", httpx.MockTransport(no_network))
+    return bdir
+
+
+def test_run_on_stored_rrfs_weather_says_so(tmp_data_dir, monkeypatch, fixture_live_bundle) -> None:
+    from fire3d.weather import copy as wcopy
+    from fire3d.weather import registry
+
+    rrfs = registry.anchor_ids()[1]
+    bdir = _stored_weather_bundle(tmp_data_dir, monkeypatch, fixture_live_bundle, rrfs)
+    fm = ensemble.run_forecast(bdir, horizon_h=6, ensemble="none", workers=1)
+    assert fm.weather.anchor == rrfs and fm.weather.anchor_label == registry.label(rrfs)
+    assert f"weather: {wcopy.ANCHOR_RRFS_USED}" in fm.warnings
+    assert sum(any(s in w for s in wcopy.ANCHOR_WARNINGS) for w in fm.warnings) == 1       # said once, not twice
+    doc = bundle.read_json(bdir / "forecasts" / fm.run_id / "forecast.json")
+    assert contract_problems(ForecastManifest, doc) == [] and f"weather: {wcopy.ANCHOR_RRFS_USED}" in doc["warnings"]
+
+
+def test_run_on_stored_weather_keeps_the_builds_anchor_sentence(tmp_data_dir, monkeypatch, fixture_live_bundle) -> None:
+    """RRFS after an error answer at build time keeps that sentence; GFS alone says GFS; HRRR says nothing."""
+    from fire3d.weather import copy as wcopy
+    from fire3d.weather import registry
+
+    rrfs, fill, hrrr = registry.anchor_ids()[1], registry.fill_id(), registry.anchor_ids()[0]
+    b1 = _stored_weather_bundle(tmp_data_dir, monkeypatch, fixture_live_bundle, rrfs,
+                                manifest_warning=weather_bundle.WARN_PREFIX + wcopy.ANCHOR_RRFS_AFTER_ERROR)
+    fm1 = ensemble.run_forecast(b1, horizon_h=6, ensemble="none", workers=1)
+    assert f"weather: {wcopy.ANCHOR_RRFS_AFTER_ERROR}" in fm1.warnings and fm1.weather.anchor == rrfs
+    b2 = _stored_weather_bundle(tmp_data_dir, monkeypatch, fixture_live_bundle, fill)
+    fm2 = ensemble.run_forecast(b2, horizon_h=6, ensemble="none", workers=1)
+    assert fm2.weather.anchor == fill and f"weather: {wcopy.ANCHOR_GFS_ONLY}" in fm2.warnings
+    b3 = _stored_weather_bundle(tmp_data_dir, monkeypatch, fixture_live_bundle, hrrr)
+    fm3 = ensemble.run_forecast(b3, horizon_h=6, ensemble="none", workers=1)
+    assert fm3.weather.anchor == hrrr and not any(s in w for w in fm3.warnings for s in wcopy.ANCHOR_WARNINGS)
+
+
+def test_weather_json_fallback_names_an_rrfs_anchor(tmp_data_dir, monkeypatch) -> None:
+    """The weather.json fallback fetches nothing either: an RRFS or GFS anchor still gets its sentence (review R2)."""
+    from fire3d.weather import copy as wcopy
+    from fire3d.weather import registry
+
+    def broken(*a, **k):
+        raise NotImplementedError("member_weathers is not ready")
+
+    monkeypatch.setattr(weather_bundle, "member_weathers", broken)
+    cases = [("open-meteo:gfs_hrrr+ncep_rrfs_conus+gfs_seamless", ORIGIN, registry.anchor_ids()[1], wcopy.ANCHOR_RRFS_USED),
+             ("open-meteo:gfs_seamless", ORIGIN, registry.fill_id(), wcopy.ANCHOR_GFS_ONLY),
+             ("open-meteo:gfs_seamless", None, registry.fill_id(), None),           # a past window: GFS says nothing
+             ("open-meteo:gfs_hrrr+gfs_seamless", ORIGIN, registry.anchor_ids()[0], None)]
+    for i, (source, ff, anchor, sentence) in enumerate(cases):
+        bdir = make_bundle(tmp_data_dir / "incidents", iid=f"fb-anchor-{i}", m=32, ignition_rc=(16, 10))
+        wj = bundle.read_json(bdir / "weather.json")
+        bundle.write_json(bdir / "weather.json", {**wj, "source": source, "forecast_from_ms": ff})
+        fm = ensemble.run_forecast(bdir, start_ms=ORIGIN + 8 * H, horizon_h=4, ensemble="none", workers=1)
+        assert fm.weather.anchor == anchor, source
+        said = [w for w in fm.warnings if any(s in w for s in wcopy.ANCHOR_WARNINGS)]
+        assert said == ([f"weather: {sentence}"] if sentence else []), (source, ff)
