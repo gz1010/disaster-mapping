@@ -21,7 +21,7 @@ import { isCrossingHazard, isReplacingHistory } from './floodNav'
 import { applyPageLocation, dropPage, pageUrl, pushedPageOf, type PageId } from './page'
 import { readUrlParams } from './runtime'
 import { useStore } from './store'
-import { parseWorkspaceParams, useWorkspace, type Workspace } from './workspace'
+import { parseWorkspaceParams, SHARED_LINK_ONE_SHOT, useWorkspace, type Workspace } from './workspace'
 
 /** history.state of the entries Disaster Mapping writes. `fromOverview`: pushed when a fire was opened from the overview, so
  *  "All fires" can go back instead of stacking another overview entry. Brief 5: true only when no event at all (fire or
@@ -63,14 +63,15 @@ export function historyWrite(urlIncident: string | null, nextIncident: string | 
 /** The address of a navigation to `incident` (null = the overview): ?t= and ?mode= belong to the previous fire and the
  *  one-shot ?view= / ?sel= are dropped; workspace parameters stay. Brief 5: ?flood= is dropped too (never beside
  *  ?incident=; a stale one left by a link with both would reopen that flood on reload), unless `floodOpen` says a flood
- *  is open. Returns path + query + hash. */
+ *  is open. Brief 7: a shared link's one-shot ?run= / ?fstep= / ?lyr= / ?shared= are dropped too. Returns path + query
+ *  + hash. */
 export function navigationUrl(href: string, incident: string | null, floodOpen = false): string {
   const u = new URL(href)
   const p = u.searchParams
   if (incident) p.set('incident', incident)
   else p.delete('incident')
   if (incident || !floodOpen) p.delete('flood')
-  for (const k of ['t', 'mode', 'view', 'sel']) p.delete(k)
+  for (const k of ['t', 'mode', 'view', 'sel', ...SHARED_LINK_ONE_SHOT]) p.delete(k)
   return `${u.pathname}${u.search}${u.hash}`
 }
 
@@ -84,13 +85,14 @@ export function linkWithBothUrl(href: string): string | null {
 }
 
 /** The address of a navigation to flood `flood` (null = the flood overview): drops ?incident= and the fire's ?t= /
- *  ?mode=, and the one-shot ?view= / ?sel=; workspace parameters (?hazard=flood among them) stay. */
+ *  ?mode=, and the one-shot ?view= / ?sel= (and a shared link's, brief 7); workspace parameters (?hazard=flood among
+ *  them) stay. */
 export function floodNavigationUrl(href: string, flood: string | null): string {
   const u = new URL(href)
   const p = u.searchParams
   if (flood) p.set('flood', flood)
   else p.delete('flood')
-  for (const k of ['incident', 't', 'mode', 'view', 'sel']) p.delete(k)
+  for (const k of ['incident', 't', 'mode', 'view', 'sel', ...SHARED_LINK_ONE_SHOT]) p.delete(k)
   return `${u.pathname}${u.search}${u.hash}`
 }
 

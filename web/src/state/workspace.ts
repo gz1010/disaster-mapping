@@ -275,6 +275,10 @@ export function parseWorkspaceParams(search: string): WorkspaceUrlParams {
   }
 }
 
+/** Brief 7 (PLAN-7 §5.4): the parameters a shared link adds (`run`, `fstep`, `lyr`, `shared`). share/exactView.ts reads
+ *  them once on start-up; the address-bar writers here and in state/history.ts drop them. */
+export const SHARED_LINK_ONE_SHOT = ['run', 'fstep', 'lyr', 'shared'] as const
+
 /** Write the workspace fields into `url` (defaults are omitted, except ws which is always explicit); drops the
  *  one-shot ?view= / ?sel= parameters. `basemap` is written only when the user's pick differs from the preset's
  *  default (a fallback is never written). `hazard` (brief 5): ?hazard=flood in Floods, nothing for fires. Returns the
@@ -300,6 +304,8 @@ export function writeWorkspaceParams(
   else p.delete('units')
   p.delete('view')
   p.delete('sel')
+  // brief 7: a shared link's one-shot parameters (share/exactView.ts) are read once on start-up, never kept
+  for (const k of SHARED_LINK_ONE_SHOT) p.delete(k)
   return url
 }
 

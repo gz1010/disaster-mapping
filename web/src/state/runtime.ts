@@ -4,6 +4,8 @@
 // for opening and leaving fires are written by state/history.ts.
 import { useEffect } from 'react'
 import type { Mode } from '../api/types'
+import { buildExactViewUrl } from '../share/exactView'
+import { shareStateNow } from '../share/sharedView'
 import { useHazardActive } from '../hazards/openEvent'
 import { useFlood } from './flood'
 import { getSlot } from './floodCatalog'
@@ -138,14 +140,10 @@ export function readUrlParams(): UrlParams {
   }
 }
 
-/** Absolute link to the current view: ?incident=&t=&mode= (Share button). */
+/** Absolute link to the current view. Brief 7: the exact-view link (share/exactView.ts: the event, time, camera, layers,
+ *  run and a safe selected point); copy it with share/sharedView.ts copyExactView(). */
 export function shareUrl(): string {
-  const s = useStore.getState()
-  const u = new URL(window.location.href)
-  if (s.incidentId) u.searchParams.set('incident', s.incidentId)
-  if (s.manifest) u.searchParams.set('t', String(Math.round(s.timeMs / 60_000) * 60_000))
-  u.searchParams.set('mode', s.mode)
-  return u.toString()
+  return buildExactViewUrl(shareStateNow())
 }
 
 /** Keep the address bar in sync with the selection (replaceState, throttled). `t` is written only when the time

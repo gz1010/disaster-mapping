@@ -1,0 +1,88 @@
+/* Exact-view links (brief 7, PLAN-7 §5.4; web-odds-links): the "Shared view" banner (ui/share/SharedViewBanner.tsx).
+   It reuses the info banner (overlays.css .banner .banner-info: glass, hairline, grey text) and adds its two buttons and
+   its note lines. No new colours: greys and the hairline; the icon keeps the info banner's colour.
+   Phones (the app's 760 px narrow query): the full width less 16 px each side, the text wraps, 44 px buttons below it.
+   Reduced motion: no entrance animation. */
+
+.share-banner {
+  align-items: flex-start;
+  max-width: min(640px, 100%);
+}
+.share-banner > svg {
+  margin-top: 3px;
+}
+.share-banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 1px;
+}
+.share-banner-line {
+  color: var(--text);
+}
+.share-banner-note {
+  color: var(--text-2);
+}
+.share-banner-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+.share-banner-btn {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.share-banner-btn:hover {
+  background: var(--surface-3);
+}
+.share-banner-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* Forensic before its own top-centre stack is in the page (or on a "not prepared" page): below the bar, centred */
+.share-banner.is-floating {
+  position: fixed;
+  top: calc(var(--bar-top) + var(--header-h) + var(--gap));
+  right: 16px;
+  left: 16px;
+  z-index: var(--z-overlay);
+  width: max-content;
+  max-width: min(640px, calc(100vw - 32px));
+  margin: 0 auto;
+}
+
+@media (max-width: 760px) {
+  .share-banner {
+    flex-wrap: wrap;
+    width: calc(100vw - 32px);
+    max-width: calc(100vw - 32px);
+    padding: 8px 8px 8px 12px;
+  }
+  .share-banner-text {
+    flex: 1 1 calc(100% - 30px);
+  }
+  .share-banner-actions {
+    flex: 1 1 100%;
+    justify-content: flex-end;
+  }
+  .share-banner-btn {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .share-banner {
+    animation: none;
+  }
+}

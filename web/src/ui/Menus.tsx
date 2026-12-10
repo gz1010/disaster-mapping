@@ -25,7 +25,8 @@ import type { HealthResponse } from '../api/types'
 import { fmtNumber } from '../lib/format'
 import { activeCountText } from '../state/overview'
 import { fmtRelative, zoneLine } from '../lib/time'
-import { shareUrl } from '../state/runtime'
+import { copyExactView } from '../share/sharedView'
+import { SHARE } from '../share/shareCopy'
 import { peakGrowth } from '../state/selectors'
 import { useStore, type Quality, type ViewMode } from '../state/store'
 import { useTimeFormat, useZoneSource } from '../state/timeZone'
@@ -33,7 +34,6 @@ import { MenuItem, MenuSection, MenuSeparator, Popover, Segmented, Slider, Switc
 import { useNow } from './hooks'
 import { EXAGGERATIONS, LATTICE_FIELDS, STYLE_OPTIONS } from './options'
 import { IconPill } from './shell/TopBar'
-import { toast } from './toast'
 
 /** A menu's round icon pill in the top bar (accent while its menu is open). */
 function MenuButton({ label, tip, icon, open, setOpen, anchor }: { label: string; tip?: string; icon: ReactNode; open: boolean; setOpen: (v: boolean) => void; anchor: RefObject<HTMLButtonElement | null> }) {
@@ -246,24 +246,16 @@ export function AnalysisMenu() {
 
 export function ShareButton() {
   const id = useStore((s) => s.incidentId)
-  const copy = async () => {
-    const url = shareUrl()
-    try {
-      await navigator.clipboard.writeText(url)
-      toast('Link copied: incident, time and mode', 'ok')
-    } catch {
-      window.prompt('Copy this link', url)
-    }
-  }
   return (
     <IconPill
       icon={<Share2 size={15} />}
       label="Share"
-      tip="Copy a link to this incident at the current time"
+      tip={SHARE.menuLabel}
       aria-disabled={!id}
       className="fx-tool"
       onClick={() => {
-        if (id) void copy()
+        // brief 7: the exact-view link (event, time, camera, layers, run; never a device location or searched address)
+        if (id) void copyExactView()
       }}
     />
   )

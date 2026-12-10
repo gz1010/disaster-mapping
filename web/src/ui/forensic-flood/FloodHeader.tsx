@@ -2,7 +2,7 @@
 // flood's words. Left: "Back to all floods" (back to the map's flood overview), the logo, "● LIVE Ridge Fork River
 // flood" (or the year, and DEMO for a synthetic flood), the place and the date line in grey. Centre: the Public ·
 // Command · Forensic pill. Right: copy a link, hide panels (H). With panels hidden only a mini bar remains (logo, name,
-// LIVE / year, the view pill, "Panels H").
+// LIVE / year, the view pill, "Panels H"). Brief 7: Share copies the exact-view link (share/sharedView.ts).
 import { Maximize2, Minimize2, Share2 } from 'lucide-react'
 import { fmtLatLon } from '../../lib/format'
 import { openFloodSummary, goToFloodOverview, useFlood } from '../../state/flood'
@@ -15,23 +15,14 @@ import { switchWorkspace } from '../shell/handoff'
 import { AppMenu } from '../menu/AppMenu'
 import { BackButton, IconPill, LiveDot, TopBar, TopBarBrand, ViewPill } from '../shell/TopBar'
 import { DEMO_TAG } from '../shell/floodCopy'
-import { toast } from '../toast'
+import { copyExactView } from '../../share/sharedView'
+import { SHARE } from '../../share/shareCopy'
 import { FLOOD_FORENSIC } from './floodForensicCopy'
 
 /** Forensic's "back": the map takes the camera's place first, then the flood overview (history-aware). */
 function backToAllFloods(): void {
   switchWorkspace('map')
   goToFloodOverview()
-}
-
-async function copyLink(): Promise<void> {
-  const url = window.location.href
-  try {
-    await navigator.clipboard.writeText(url)
-    toast('Link copied: this flood in 3D', 'ok')
-  } catch {
-    window.prompt('Copy this link', url)
-  }
 }
 
 function FloodName() {
@@ -86,7 +77,7 @@ export function FloodHeader() {
       centre={<ViewPill className="fx-bar-view" />}
       right={
         <nav className="hdr-actions" aria-label="Tools">
-          <IconPill icon={<Share2 size={15} />} label="Share" tip="Copy a link to this flood in 3D" className="fx-tool" onClick={() => void copyLink()} />
+          <IconPill icon={<Share2 size={15} />} label="Share" tip={SHARE.menuLabel} className="fx-tool" onClick={() => void copyExactView()} />
           <AppMenu className="fx-tool" />
           <IconPill icon={<Minimize2 size={15} />} label="Hide panels (H)" className="fx-tool fx-hide" onClick={() => useStore.getState().setPanelsCollapsed(true)} />
         </nav>
