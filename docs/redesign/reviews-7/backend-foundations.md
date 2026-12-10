@@ -44,7 +44,7 @@ The one major finding (R1) contradicts the plan, SPEC, CONTRACT, docs/validation
 | `npm run build` | exit 0 |
 | Exact WeatherNext / model-id grep | Ids appear only in `contracts.py` lines 29-30 and `weather/registry.py`. There is no WeatherNext row. |
 | Count-only secret scan | The FIRMS key value appears in 0 tracked files, 0 lines of the role's diff and 0 of my logs. `EARTHDATA_TOKEN` is not set here. |
-| "FireTrace" | 0 hits in the role's diff |
+| Name of the reference demo (CLAUDE.md naming rule) | 0 hits in the role's diff |
 | Google data or services | 0 new hosts; `SECRET_HEADERS` lists `x-goog-api-key` only so that it can be refused |
 
 ## What I checked and found correct
