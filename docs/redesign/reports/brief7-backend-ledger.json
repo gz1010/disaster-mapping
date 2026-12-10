@@ -1,0 +1,87 @@
+{
+  "role": "backend-ledger",
+  "brief": 7,
+  "status": "done",
+  "summary": "All four milestones are done. M1: data/ledger/ holds one compact record per ready fire run (index.sqlite with WAL and a 5 s busy timeout, record.json plus deterministic npz payloads), with mode live or historical and the lowest model status; the hook is guarded and a failing ledger never fails a run; tests always use a temporary ledger. M2: the live loop ignores shadow (AIFS) runs when deciding a run is due, keeps 4 regular plus 2 shadow runs, and records each run before pruning it; NWS gauge forecasts, NWM series and each model's weather at the fire are recorded. M3: thinning (one fire run per 6 h per fire and weather set after 30 days, per day after 365; the oldest maps first over the cap; small records kept), removal by provider with removed.jsonl, and the ledger commands (status with the 80 % warning, backfill, thin, remove). M4: GET /api/scorecard (back-tests, live counts of live records only, NWS river forecasts apart, historical_runs, model cards, ledger size), GET /api/ledger and /api/ledger/{id}, web/src/api/ledger.ts and four example answers checked by a test. Size: about 0.73 MB per live run with member weather (fixture-live fx-001, 512² grid, 31 members); the 1,024 MB cap fills in about 92 days with 3 live fires and 31 days with 6.",
+  "commits": [
+    "4c95ff6 brief 7 backend-ledger: M1 the ledger store, the fire-run hook and test isolation",
+    "98a0f77 brief 7 backend-ledger: M2 shadow runs never replace the live loop's run; gauge, NWM and weather hooks",
+    "0ad8d13 brief 7 backend-ledger: M3 thinning, the cap with its 80 % warning, removal by provider, ledger commands",
+    "2ed1764 brief 7 backend-ledger: M4 scorecard, model cards, ledger routes, web client and example answers"
+  ],
+  "files": [
+    "backend/fire3d/ledger/__init__.py",
+    "backend/fire3d/ledger/store.py",
+    "backend/fire3d/ledger/compact.py",
+    "backend/fire3d/ledger/hooks.py",
+    "backend/fire3d/ledger/promotions.py",
+    "backend/fire3d/ledger/cards.py",
+    "backend/fire3d/ledger/scorecard.py",
+    "backend/fire3d/ledger/examples.py",
+    "backend/fire3d/api/ledger.py",
+    "backend/fire3d/api/live.py",
+    "backend/fire3d/spread/ensemble.py",
+    "backend/fire3d/floods/live.py",
+    "backend/fire3d/floods/build.py",
+    "backend/fire3d/weather/compare.py",
+    "backend/fire3d/cli.py",
+    "backend/tests/conftest.py",
+    "backend/tests/test_ledger_fire.py",
+    "backend/tests/test_ledger_isolation.py",
+    "backend/tests/test_ledger_weather.py",
+    "backend/tests/test_ledger_thin.py",
+    "backend/tests/test_ledger_fixtures.py",
+    "backend/tests/test_scorecard.py",
+    "backend/tests/test_live_housekeeping.py",
+    "backend/tests/test_floods_live.py",
+    "backend/tests/test_floods_build.py",
+    "web/src/api/ledger.ts",
+    "web/src/api/__fixtures__/ledger/scorecard-empty.json",
+    "web/src/api/__fixtures__/ledger/scorecard-backfilled.json",
+    "web/src/api/__fixtures__/ledger/ledger-list.json",
+    "web/src/api/__fixtures__/ledger/ledger-record-fire.json",
+    "SPEC.md",
+    "docs/redesign/contract7/backend-ledger.md",
+    "docs/redesign/progress/brief7-backend-ledger.md",
+    "docs/redesign/reports/brief7-backend-ledger.json"
+  ],
+  "verification": {
+    "backend_pytest": "cd backend && uv run pytest -q: 1686 passed, 9 skipped (2026-12-10, after M4; the skips need real bundles or fixture-east)",
+    "ledger_tests": "test_ledger_fire, test_ledger_isolation, test_ledger_weather, test_ledger_thin, test_ledger_fixtures, test_scorecard, plus ledger tests in test_live_housekeeping, test_floods_build and test_floods_live: all green",
+    "web_typecheck": "green",
+    "web_lint": "55 warnings, all in src/scene (the baseline); none added",
+    "web_test": "171 files, 2172 passed, 3 skipped",
+    "web_build": "green",
+    "live_api": "API on port 8751 with FIRE3D_LIVE=0 and a scratch data folder (copies of fixture-live and fixture-flood): ledger backfill recorded 9 records; /api/scorecard 200 no-cache; /api/ledger paged by cursor, filters exact, limit=0 / hazard=quake / bad cursor 422; record 200, unknown 404; a 6 h back-test posted with start_ms was recorded as historical and counted in historical_runs only. Server stopped by PID.",
+    "cli": "ledger status with FIRE3D_LEDGER_MAX_MB=0.75 printed the 85 % warning line",
+    "real_ledger_untouched": "data/ledger/ does not exist after the full test run, the example generation and the live check",
+    "leak_scan": "count-only: 0 files with the FIRMS key value among this role's files; EARTHDATA_TOKEN unset"
+  },
+  "screenshots": [],
+  "contract_deviations": [
+    "None in the contract shapes (contracts.py, modelTypes.ts and types.ts unchanged).",
+    "Thinning keeps one run per 6 hours per fire and weather set (the record's models), where PLAN-7 3.5 says per fire, so shadow-model runs are thinned among themselves and never against the default runs they will be compared with.",
+    "The index has one more column than PLAN-7 4.6 lists (end_ms, for the truth_not_in state); an older index is migrated in place, and the index can always be rebuilt from record.json files."
+  ],
+  "known_issues": [
+    "Nothing is scored yet (scored is 0 everywhere), as planned: rows read Not yet tested, Truth not in yet or Too few to say.",
+    "No real live bundle exists in this container, so the size was measured on fixture-live only (same 512² grid; real fires compress differently).",
+    "The weather-at-the-fire hook was tested with a fake comparison fetch: Open-Meteo refuses this computer after a few requests a day, so no live fetch was recorded.",
+    "After `ledger backfill` on a computer with the fixture bundles, the synthetic fixture runs and gauges count on the Scorecard (provider fixture), as the brief asked; `ledger remove --provider fixture` takes them out.",
+    "ensure_fire_run (pruning, backfill) takes the mode from the bundle unless the run has skill scores: a back-test on a live bundle whose own hook failed would be recorded as live when it is pruned. The normal path records it with the right mode when it finishes.",
+    "Weather records use the fetch time as their issue time (Open-Meteo does not state the model run time), so two fetches of the same model run made more than 6 h apart are two records."
+  ],
+  "cross_role_requests": [
+    "orchestrator (README owner): add to README that data/ledger/ is the one folder under data/ that cannot be rebuilt from public sources (back it up), and list the commands `uv run python -m fire3d.cli ledger status|backfill|thin|remove --provider <id>` and FIRE3D_LEDGER / FIRE3D_LEDGER_MAX_MB.",
+    "web-scorecard: use web/src/api/ledger.ts getScorecard and the fixtures in web/src/api/__fixtures__/ledger/. Fire rows come first (one per selectable ensemble, always), then an optional no-ensemble fire row (model_id null), weather rows only for models with records, and the NWM row; official holds one NWS row. The fire card id is fire_spread; the promotion rule line is web copy (same words as ledger/promotions.PROMOTION_RULE).",
+    "web-data-health: link a run's record with getLedgerRecord(fireRecordId(incidentId, runId)); a 404 ApiError means not recorded (yet) or removed."
+  ],
+  "notes_for_integrator": [
+    "As built: docs/redesign/contract7/backend-ledger.md; SPEC 5.5 'The forecast ledger … As built'.",
+    "Example answers: `cd backend && uv run python -m fire3d.ledger.examples` (needs data/incidents/fixture-live from scripts/make_fixture.py; it makes fixture-flood itself at the tests' fixed time). test_ledger_fixtures.py fails when they are out of date.",
+    "Removed records stay removed and are never recorded again (their record.json is kept, empty of payloads).",
+    "GET routes write nothing; promotions.jsonl starts with the first recorded forecast (the hourly after-write pass).",
+    "The real data/ledger/ is never written by tests (conftest autouse fixtures); test_ledger_isolation.py guards it."
+  ],
+  "remaining_work": "None for this role. A real-sized measurement can be made once a real live fire is built (ledger status shows MB by hazard and mode)."
+}
