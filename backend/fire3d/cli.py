@@ -356,6 +356,39 @@ def _cmd_weather_probe(args: argparse.Namespace) -> int:
     return 0 if result.get("overall") == "ok" else 1
 
 
+def _mb(n: float) -> str:
+    return f"{n / (1024 * 1024):,.1f}"
+
+
+def _cmd_cache_status(args: argparse.Namespace) -> int:
+    """Files and bytes of every subfolder of data/cache, the cap and the trimmed folders' total (brief 7)."""
+    from . import http
+
+    st = http.cache_status()
+    print(f"cache folder: {st['cache_dir']}")
+    print(f"  {'folder':<20} {'files':>8} {'MB':>10}  trimmed")
+    for name, row in st["folders"].items():
+        print(f"  {name:<20} {row['files']:>8} {_mb(row['bytes']):>10}  {'yes' if row['trimmed'] else 'no'}")
+    cap = st["cap_bytes"]
+    share = f" ({100.0 * st['trimmed_bytes'] / cap:.1f} % of the cap)" if cap > 0 else ""
+    print(f"cap: {_mb(cap)} MB (FIRE3D_CACHE_MAX_MB; 0 = no cap) on {', '.join(st['trimmed_dirs'])}")
+    print(f"trimmed folders now: {_mb(st['trimmed_bytes'])} MB{share}")
+    return 0
+
+
+def _cmd_cache_trim(args: argparse.Namespace) -> int:
+    """Trim the download caches to the cap now (oldest written first, down to 90 %; files under 10 minutes stay)."""
+    from . import http
+
+    cap = None if args.max_mb is None else int(max(0.0, float(args.max_mb)) * 1024 * 1024)
+    removed, freed = http.trim_cache(cap)
+    st = http.cache_status()
+    shown = st["cap_bytes"] if cap is None else cap
+    print(f"removed {removed} files, freed {_mb(freed)} MB; trimmed folders now {_mb(st['trimmed_bytes'])} MB "
+          f"(cap {_mb(shown)} MB)")
+    return 0
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
@@ -408,6 +441,14 @@ def build_parser() -> argparse.ArgumentParser:
         f.add_argument("--ensemble", choices=("auto", *registry.ensemble_kinds()), default="auto")
         f.add_argument("--members", type=int, default=None)
         f.set_defaults(func=_cmd_forecast if name == "forecast" else _cmd_hindcast)
+
+    k = sub.add_parser("cache", help="the download caches under data/cache: status, or trim them to the cap")
+    ksub = k.add_subparsers(dest="cache_command", metavar="<action>", required=True)
+    ksub.add_parser("status", help="files and bytes per cache folder, the cap and the trimmed total").set_defaults(
+        func=_cmd_cache_status)
+    kt = ksub.add_parser("trim", help="trim the HTTP, OPERA and Sentinel caches to the cap now (oldest written first)")
+    kt.add_argument("--max-mb", type=float, default=None, help="cap in MB (default: FIRE3D_CACHE_MAX_MB, 1024)")
+    kt.set_defaults(func=_cmd_cache_trim)
 
     s = sub.add_parser("serve", help="run the API (uvicorn fire3d.api.app:app)")
     s.add_argument("--host", default="127.0.0.1")

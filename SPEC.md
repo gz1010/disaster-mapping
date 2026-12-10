@@ -553,7 +553,9 @@ back-test made afterwards). Config: `FIRE3D_LEDGER` (default on), `FIRE3D_LEDGER
 **The download-cache cap** (`fire3d.http.trim_cache`): the folders `data/cache/http/`, `opera/`, `sentinel/` and
 `extras/sentinel2/` trim themselves, together, to `FIRE3D_CACHE_MAX_MB` (default 1024 MB): oldest written first, down
 to 90 % of the cap; an HTTP entry's `.bin` and `.json` go together; files younger than 10 minutes stay; it runs at most
-every 10 minutes after a cache write and by `fire3d.cli cache trim` (`cache status` lists every subfolder). It never
+every 10 minutes after a cache write and by `fire3d.cli cache trim [--max-mb N]` (`cache status` lists every
+subfolder with its files and bytes, the cap and the trimmed total; `FIRE3D_CACHE_MAX_MB=0` means no cap). It logs
+counts only. It never
 touches `firms/` (the yearly FIRMS archives), `floods/` (inputs of flood bundles) or `open_meteo_usage.json`. Reading
 a cached file does not refresh its time, so "oldest" means "oldest written": a source that has been down longest can
 lose its last good copy first, which ends its stale-if-error fallback.
@@ -562,7 +564,10 @@ lose its last good copy first, which ends its stale-if-error fallback.
 and whether it travels in the address (`url`, FIRMS) or a header (`header`, Earthdata's `Authorization`). Masking and
 the host check loop over it, so a third secret would be one row; none is added (the only secrets stay `FIRMS_MAP_KEY`
 and `EARTHDATA_TOKEN`). A request carrying `Authorization`, `X-Api-Key`, `X-Goog-Api-Key` or `Api-Key` to a host
-outside its secret's list is refused before it is sent.
+outside its secret's list is refused before it is sent: a header holding a configured secret may go only to that
+secret's hosts, any other credential header only to the hosts of a header secret, always over https. A `url` secret may
+appear in an address (or its parameters) only for its own hosts, and a `header` secret never appears in an address
+(`fire3d.http.check_auth_headers`; `ValueError`, the message names the host, never a value).
 
 ## 6. HTTP API (Contract)
 

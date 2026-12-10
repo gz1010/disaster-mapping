@@ -16,6 +16,13 @@
   allowed only over https to a host in ``config.EARTHDATA_AUTH_HOSTS`` (NASA PO.DAAC); any other host raises
   ``ValueError`` before a request is made. A redirect to another host is followed without it (httpx drops
   ``Authorization`` when a redirect leaves the origin), so a pre-signed S3 address never receives the token.
+* Brief 7 (PLAN-7 3.3): the check reads the secrets table ``config.SECRETS`` (:func:`check_auth_headers`). Every
+  header of ``config.SECRET_HEADERS`` counts as secret-carrying: one holding a configured secret may go only to that
+  secret's hosts, any other only to the hosts of a header secret; a ``"url"`` secret (the FIRMS key) may appear in an
+  address only for its own hosts, a header secret never in an address. All over https; refused before any request.
+* Cache cap (brief 7): :func:`trim_cache` keeps the download caches of ``config.CACHE_TRIM_DIRS`` under
+  ``config.HTTP_CACHE_MAX_BYTES``. It runs after an HTTP cache write at most once every 10 minutes, and from
+  ``fire3d.cli cache trim``.
 * :class:`DownMemo` remembers a failed upstream for a short time (60 s), so request paths that would ask the same dead
   host again (the fire lists, resolution of ids) answer from a cached copy, or say "unavailable", at once
   (brief 3 final verification; CONTRACT 14.16).
@@ -260,19 +267,54 @@ def is_firms_api(url: str) -> bool:
     return rest.startswith(config.FIRMS_API_PREFIX) or rest.startswith("www." + config.FIRMS_API_PREFIX)
 
 
-def check_auth_headers(url: str, headers: Mapping[str, str] | None) -> None:
-    """Raise ``ValueError`` when ``headers`` carry an ``Authorization`` header and ``url`` is not https on a host in
-    ``config.EARTHDATA_AUTH_HOSTS`` (CONTRACT 16.1). The message never contains the header's value."""
-    if not headers or not any(str(k).strip().lower() == "authorization" for k in headers):
-        return
+def _scheme_host(url: str) -> tuple[str, str]:
     try:
         u = httpx.URL(url)
-        scheme, host = u.scheme.lower(), (u.host or "").lower()
+        return u.scheme.lower(), (u.host or "").lower()
     except Exception:  # noqa: BLE001 - an unparsable URL is not an allowed host
-        scheme, host = "", ""
-    if scheme != "https" or host not in {h.lower() for h in config.EARTHDATA_AUTH_HOSTS}:
-        raise ValueError(f"an Authorization header may only be sent to {', '.join(config.EARTHDATA_AUTH_HOSTS)} "
-                         f"over https, not to {config.mask_secrets(host or url)}")
+        return "", ""
+
+
+def check_auth_headers(url: str, headers: Mapping[str, str] | None, params: Params = None) -> None:
+    """Refuse (``ValueError``, before any request) to send a secret where the secrets table ``config.SECRETS`` does
+    not allow it (CONTRACT 16.1; brief 7, PLAN-7 3.3). Everything must go over https.
+
+    - A header of ``config.SECRET_HEADERS`` (``Authorization``, ``X-Api-Key``, ...) whose value holds a configured
+      secret may go only to that secret's hosts; any other secret-carrying header only to the hosts of a header secret
+      (``config.EARTHDATA_AUTH_HOSTS`` today).
+    - A configured ``"url"`` secret (the FIRMS key) may appear in the address or its parameters only for its own hosts;
+      a ``"header"`` secret (the Earthdata token) never appears in an address.
+
+    The message names the header and the host, never a value."""
+    carried = [(str(k).strip().lower(), str(v)) for k, v in (headers or {}).items()
+               if str(k).strip().lower() in config.SECRET_HEADERS]
+    configured = config.secret_values()
+    in_address = ""
+    if configured:
+        in_address = url + "\n" + "\n".join(f"{k}={v}" for k, v in _norm_params(params))
+    if not carried and not any(v in in_address for _, v in configured):
+        return
+    scheme, host = _scheme_host(url)
+    shown = config.mask_secrets(host or url)
+    for name, value in carried:
+        rows = [sec for sec, v in configured if v in value]
+        if rows:
+            allowed = [h.lower() for h in rows[0].hosts]
+            ok = all(host in {h.lower() for h in sec.hosts} for sec in rows)
+        else:
+            allowed = sorted({h.lower() for sec in config.SECRETS.values() if sec.carrier == "header" for h in sec.hosts})
+            ok = host in allowed
+        if scheme != "https" or not ok:
+            label = "an Authorization" if name == "authorization" else f"a {name}"
+            raise ValueError(f"{label} header may only be sent to {', '.join(allowed) or 'no host'} over https, "
+                             f"not to {shown}")
+    for sec, v in configured:
+        if v not in in_address:
+            continue
+        if sec.carrier != "url":
+            raise ValueError(f"the {sec.env} secret is sent in a header only, never in an address (to {shown})")
+        if scheme != "https" or host not in {h.lower() for h in sec.hosts}:
+            raise ValueError(f"the {sec.env} secret may only be sent to {', '.join(sec.hosts)} over https, not to {shown}")
 
 
 def _norm_params(params: Params) -> list[tuple[str, str]]:
@@ -416,6 +458,137 @@ def _cache_write(key: str, resp: Response) -> None:
         atomic_write_bytes(body_p, resp.content)
     except OSError as e:  # a full disk must not break the caller
         log.warning("http cache write failed for %s: %s", resp.url, e)
+    maybe_trim_cache()
+
+
+# ------------------------------------------------------------------------------------------------------------------
+# Cache cap (brief 7, PLAN-7 3.3)
+# ------------------------------------------------------------------------------------------------------------------
+TRIM_EVERY_S = 600.0             # the automatic trim runs at most this often per process
+TRIM_KEEP_NEWER_S = 600.0        # entries younger than this are never removed (a download may still be using them)
+TRIM_TARGET = 0.9                # a trim stops at this share of the cap
+_trim_lock = threading.Lock()
+_last_trim: float | None = None
+
+
+def _trim_entries(root: Path) -> list[tuple[float, int, list[Path]]]:
+    """``(mtime, bytes, files)`` per cache entry of the trimmed folders: in ``http/`` the ``.bin`` and ``.json`` of one
+    key form one entry (its mtime is the newer of the two); elsewhere each file is one entry."""
+    entries: list[tuple[float, int, list[Path]]] = []
+    seen: set[Path] = set()
+    for rel in config.CACHE_TRIM_DIRS:
+        d = root / rel
+        if not d.is_dir():
+            continue
+        groups: dict[Path, list[tuple[Path, os.stat_result]]] = {}
+        for p in d.rglob("*"):
+            try:
+                if not p.is_file() or p.is_symlink():
+                    continue
+                st = p.stat()
+            except OSError:
+                continue
+            rp = p.resolve()
+            if rp in seen:
+                continue
+            seen.add(rp)
+            pair = rel == config.HTTP_CACHE_DIR_NAME and p.suffix in (".bin", ".json")
+            groups.setdefault(p.with_suffix("") if pair else p, []).append((p, st))
+        for files in groups.values():
+            entries.append((max(st.st_mtime for _, st in files), sum(st.st_size for _, st in files), [p for p, _ in files]))
+    return entries
+
+
+def trim_cache(max_bytes: int | None = None, keep_newer_s: float = TRIM_KEEP_NEWER_S) -> tuple[int, int]:
+    """Keep the download caches (``config.CACHE_TRIM_DIRS`` under ``config.CACHE_DIR``: the HTTP cache, OPERA and
+    Sentinel downloads) under ``max_bytes`` (default ``config.HTTP_CACHE_MAX_BYTES``; 0 or less: no cap). Over the cap,
+    entries are removed oldest modification time first until the total is 90 % of the cap; the ``.bin`` / ``.json`` of
+    an HTTP entry go together; entries younger than ``keep_newer_s`` stay. ``firms/``, ``floods/``,
+    ``open_meteo_usage.json`` and every other folder are never touched. Logs counts only. Returns ``(files removed,
+    bytes freed)``.
+
+    Known trade-off (F13): reading a cached file does not refresh its modification time (the cache's time limit uses
+    ``st_mtime``), so "oldest" means "oldest written". A source that has been down longest can lose its last good copy
+    first, and with it the stale-if-error fallback. Acceptable for a 1 GB cap: those copies are the oldest data."""
+    cap = int(config.HTTP_CACHE_MAX_BYTES if max_bytes is None else max_bytes)
+    if cap <= 0:
+        return 0, 0
+    entries = _trim_entries(Path(config.CACHE_DIR))
+    total = sum(size for _, size, _ in entries)
+    if total <= cap:
+        return 0, 0
+    target = int(cap * TRIM_TARGET)
+    now = time.time()
+    removed = freed = 0
+    for mtime, size, files in sorted(entries, key=lambda e: e[0]):
+        if total <= target or now - mtime < keep_newer_s:
+            break                                # sorted oldest first: every later entry is newer still
+        gone = 0
+        for f in files:
+            try:
+                f.unlink()
+                gone += 1
+            except FileNotFoundError:
+                pass
+            except OSError:
+                continue
+        removed += gone
+        total -= size
+        freed += size
+    log.info("cache trim: removed %d files, freed %d bytes, %d bytes left in the trimmed folders", removed, freed, total)
+    return removed, freed
+
+
+def maybe_trim_cache() -> None:
+    """:func:`trim_cache` at most once every :data:`TRIM_EVERY_S` per process (after HTTP cache writes); never raises."""
+    global _last_trim
+    now = time.monotonic()
+    with _trim_lock:
+        if _last_trim is not None and now - _last_trim < TRIM_EVERY_S:
+            return
+        _last_trim = now
+    try:
+        trim_cache()
+    except Exception as e:  # noqa: BLE001 - trimming must never break a download
+        log.warning("cache trim failed (%s)", type(e).__name__)
+
+
+def reset_trim_gate() -> None:
+    """Let the next cache write trim again (tests)."""
+    global _last_trim
+    with _trim_lock:
+        _last_trim = None
+
+
+def cache_status() -> dict:
+    """Files and bytes per subfolder of ``config.CACHE_DIR`` (every one, trimmed or not; loose files under ``"."``),
+    the cap and the trimmed folders' total: ``{"cache_dir", "folders": {name: {"files", "bytes", "trimmed"}}, "cap_bytes",
+    "trimmed_bytes", "trimmed_dirs"}``."""
+    root = Path(config.CACHE_DIR)
+    folders: dict[str, dict] = {}
+    trimmed_roots = [root / rel for rel in config.CACHE_TRIM_DIRS]
+    if root.is_dir():
+        for p in root.rglob("*"):
+            try:
+                if not p.is_file() or p.is_symlink():
+                    continue
+                size = p.stat().st_size
+            except OSError:
+                continue
+            rel = p.relative_to(root)
+            name = rel.parts[0] if len(rel.parts) > 1 else "."
+            for tr, rel_name in zip(trimmed_roots, config.CACHE_TRIM_DIRS):
+                if tr in p.parents:
+                    name = rel_name
+                    break
+            row = folders.setdefault(name, {"files": 0, "bytes": 0, "trimmed": name in config.CACHE_TRIM_DIRS})
+            row["files"] += 1
+            row["bytes"] += size
+        for d in sorted(x for x in root.iterdir() if x.is_dir()):
+            folders.setdefault(d.name, {"files": 0, "bytes": 0, "trimmed": d.name in config.CACHE_TRIM_DIRS})
+    trimmed = sum(r["bytes"] for n, r in folders.items() if n in config.CACHE_TRIM_DIRS)
+    return {"cache_dir": str(root), "folders": dict(sorted(folders.items())), "cap_bytes": int(config.HTTP_CACHE_MAX_BYTES),
+            "trimmed_bytes": int(trimmed), "trimmed_dirs": list(config.CACHE_TRIM_DIRS)}
 
 
 def _retry_delay(attempt: int, retry_after: str | None) -> float:
@@ -445,7 +618,7 @@ def request(
     ``connect_timeout`` (default ``min(15, timeout)``) bounds the connection; ``expect_json``: a 2xx body that is not
     JSON is returned but never cached (see :func:`is_error_body`)."""
     method = method.upper()
-    check_auth_headers(url, headers)
+    check_auth_headers(url, headers, params)
     body = orjson.dumps(json_body, option=orjson.OPT_SORT_KEYS) if json_body is not None else data
     shown = display_url(url, params)
     use_cache = ttl_s is None or ttl_s > 0
@@ -528,7 +701,7 @@ def stream_download(
 ) -> Path:
     """Stream ``url`` to ``path`` atomically (temp file + rename). An existing file is kept unless ``overwrite``.
     ``headers``: per-request headers (an ``Authorization`` header only to ``config.EARTHDATA_AUTH_HOSTS``)."""
-    check_auth_headers(url, headers)
+    check_auth_headers(url, headers, params)
     dest = Path(path)
     if dest.exists() and not overwrite:
         return dest
