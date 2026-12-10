@@ -1,0 +1,88 @@
+{
+  "role": "backend-foundations",
+  "brief": 7,
+  "status": "done",
+  "summary": "P0 backend for brief 7, four milestones, each committed and pushed. M1 (a44d8d7): the whole PLAN-7 §4 contract triple (contracts.py, web/src/api/modelTypes.ts re-exported by types.ts, SPEC §5.5/§6), options.ts AIFS labels, every §4.5 config name, empty weather-models and ledger routers mounted, test_model_contracts.py. M2 (093fdde): weather/registry.py with six allowed rows and no WeatherNext row, weather/copy.py with the §6.1 strings, every model list reads the registry (the exact grep prints only registry.py and the two Literal lines), forecast.json weather.drivers/anchor/anchor_label and the ready summary's anchor, MemberWeather.driver, POST forecast 422 for WeatherNext and not-allowed rows. M3 (90430ff): the HRRR -> RRFS -> GFS anchor fallback with the 4xx GFS-alone retry, tested with fake transports and the recorded 2026-12-10 answer with request counts; SPEC §8.4; docs/validation.md §11 'Weather anchor, Dec 2026' (not a skill test); one live NAM check: HTTP 200 with empty NAM values. M4 (befcc40): the secrets table drives the header (and address) check and masking; the download-cache cap with time-gated trimming; cli cache status / trim.",
+  "commits": [
+    "a44d8d7",
+    "093fdde",
+    "90430ff",
+    "befcc40"
+  ],
+  "files": [
+    "backend/fire3d/contracts.py",
+    "web/src/api/modelTypes.ts",
+    "web/src/api/types.ts",
+    "web/src/ui/options.ts",
+    "backend/fire3d/config.py",
+    "backend/fire3d/api/app.py",
+    "backend/fire3d/api/weather_models.py",
+    "backend/fire3d/api/ledger.py",
+    "backend/fire3d/weather/__init__.py",
+    "backend/fire3d/weather/registry.py",
+    "backend/fire3d/weather/copy.py",
+    "backend/fire3d/sources/weather.py",
+    "backend/fire3d/build/weather_bundle.py",
+    "backend/fire3d/spread/ensemble.py",
+    "backend/fire3d/spread/validate.py",
+    "backend/fire3d/types.py",
+    "backend/fire3d/cli.py",
+    "backend/fire3d/http.py",
+    "SPEC.md",
+    "docs/validation.md",
+    "backend/tests/test_model_contracts.py",
+    "backend/tests/test_weather_registry.py",
+    "backend/tests/test_secrets_table.py",
+    "backend/tests/test_cache_cap.py",
+    "backend/tests/test_weather_source.py",
+    "backend/tests/test_weather_bundle.py",
+    "backend/tests/test_spread_ensemble.py",
+    "backend/tests/test_api.py",
+    "backend/tests/data/weather7/open-meteo-hrrr-rrfs-2026-12-10.json",
+    "backend/tests/data/weather7/open-meteo-aifs-ensemble-2026-12-10.json",
+    "docs/redesign/contract7/backend-foundations.md",
+    "docs/redesign/progress/brief7-backend-foundations.md",
+    "docs/redesign/reports/brief7-backend-foundations.json"
+  ],
+  "verification": {
+    "backend_pytest": "cd backend && uv run pytest -q: 1537 passed, 9 skipped (2026-12-10, after M4)",
+    "web_typecheck": "green",
+    "web_lint": "55 warnings, all in src/scene (baseline); none added",
+    "web_test": "158 files, 1978 passed, 3 skipped",
+    "web_build": "green",
+    "exact_grep": "grep -rnE --include=*.py \"[\\\"'](gfs025|ecmwf_ifs025|ecmwf_aifs025|gfs_hrrr|gfs_seamless|ncep_rrfs_conus|rrfs_conus)[\\\"']\" fire3d -> only fire3d/weather/registry.py and fire3d/contracts.py:29-30 (EnsembleKind, EnsembleRequest); enforced by test_weather_registry.py::test_exact_grep_names_models_only_in_the_registry",
+    "api_e2e": "uvicorn on 8731 (FIRE3D_LIVE=0) against a scratch copy of the fixtures: POST forecast ensemble weathernext -> 422, weathernext3 -> 422, ecmwf_aifs025 on fixture-live -> 200 and a ready run (perturbed fallback on the synthetic bundle) with weather.anchor 'hrrr', anchor_label 'NOAA HRRR (3 km)' and the summary's anchor 'hrrr'; server stopped by PID",
+    "live_requests": "1 of the allowed 3: 2026-12-10 17:43:35 UTC api.open-meteo.com/v1/forecast one point models=ncep_nam_conus,gfs_seamless hourly=temperature_2m forecast_days=1 -> HTTP 200, NAM 0 of 24 values, GFS 24 of 24; first 300 characters in docs/validation.md §11. Plus one read each of the Open-Meteo licence and ensemble docs pages (not the API).",
+    "secret_leak_scan": "count-only: 0 occurrences of FIRMS_MAP_KEY (set) or EARTHDATA_TOKEN (not set) in tracked files, in the diffs of this role's commits and in scratch files"
+  },
+  "screenshots": [],
+  "contract_deviations": [
+    "None in the contract shapes. Additions: http.check_auth_headers also refuses a url secret in an address to another host and a header secret in any address (PLAN-7 §3.3 covers headers only); its signature gains an optional params argument.",
+    "FIRE3D_CACHE_MAX_MB=0 (or trim_cache(0)) means no cap (PLAN-7 does not say).",
+    "The run summary's anchor is written for status 'ready' only (not 'running', not 'error').",
+    "POST /forecast also refuses (422) a literal ensemble id whose registry row is not allowed.",
+    "spread.ensemble keeps load_member_weathers' 4-tuple and adds load_member_weathers_anchored (5-tuple).",
+    "Removed module names nobody else used: sources.weather.ENSEMBLE_SIZES/DETERMINISTIC_MODELS, weather_bundle.ENSEMBLE_KINDS/DEFAULT_MEMBERS (now ensemble_kinds()/default_members()), spread.ensemble.ENSEMBLES."
+  ],
+  "known_issues": [
+    "RRFS-anchored forecasts are untested against fire outcomes: Open-Meteo keeps no RRFS archive, so no hindcast is possible. RRFS was 14 humidity points wetter than HRRR at the one point checked (docs/validation.md §11).",
+    "A retired model answers with empty values (NAM check), so when HRRR goes the 'HRRR empty' path runs; the 4xx path is tested with fakes only.",
+    "ForecastDriver.init_ms is always null: Open-Meteo's answers do not carry the model run time.",
+    "Anchor warnings reach a run's warnings only when the run re-fetched weather (live); a run on stored bundle weather carries weather.anchor but not the sentence (the build's manifest warnings have it, prefixed 'Weather: '). In run warnings they are prefixed 'weather: ' like every member-list warning.",
+    "Cache trim: reading a cached file does not refresh its mtime, so 'oldest' is 'oldest written' (F13); the trim walk runs inline in the request that wrote the cache, at most once per 10 minutes per process.",
+    "registry has_gusts is False for the three ensembles because the app does not request gusts from them (AIFS has none at all); the deterministic rows are True.",
+    "The 4xx retry adds a technical warning line in English ('the combined request failed (...); asked for NOAA GFS (13 km) alone')."
+  ],
+  "cross_role_requests": [
+    "backend-ai-weather: GET /api/weather-models should list registry.models() with registry.info(id, now) and its route test should swap in a fake not-allowed row (pattern: tests/test_weather_registry.py fixture 'blocked'); use AIFS_NOTE / ENSEMBLE_PAST_HELD / compare strings from fire3d/weather/copy.py.",
+    "backend-ledger: patch config.LEDGER_DIR in backend/tests/conftest.py tmp_data_dir (conftest is not mine); read a run's models from forecast.json weather.drivers + weather.anchor and its status with registry.lowest_status().",
+    "README owner / integrator: mention 'python -m fire3d.cli cache status|trim', FIRE3D_CACHE_MAX_MB and the RRFS fallback in README.md (not mine)."
+  ],
+  "notes_for_integrator": [
+    "Registry API and as-built details: docs/redesign/contract7/backend-foundations.md.",
+    "Web roles: shadow runs are identified from the summary's ensemble ('ecmwf_aifs025') and anchor ('rrfs_conus'); runs made before brief 7 have no anchor.",
+    "Tests that need a not-allowed row monkeypatch registry.ROWS (functions read it at call time); never add such a row to the file.",
+    "The FakeOpenMeteo in tests/test_weather_source.py gained keyword options (hrrr_forecast_h, rrfs_empty, reject_models, quota, quota_models) and answers single-model requests with bare keys; existing callers are unchanged."
+  ],
+  "remaining_work": "none for this role"
+}
