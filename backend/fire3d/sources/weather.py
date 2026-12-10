@@ -31,12 +31,14 @@ The anchor fallback (brief 7, PLAN-7 3.2). The request asks for HRRR and the GFS
 - HRRR empty: when the answer has no HRRR value at or after the first forecast hour, one more request asks for RRFS
   (3 km, about 84 h) over the forecast part only; RRFS fills the anchor slot where HRRR has no value, GFS the hours
   after RRFS, blended over ``BLEND_H``; warning ``ANCHOR_RRFS_USED`` (:mod:`fire3d.weather.copy`).
-- Error answer: a date chunk whose combined request gets an HTTP 4xx answer (an error body naming an unknown model,
+- Error answer: a date chunk whose combined request gets an HTTP 400 answer (an error body naming an unknown model,
   say) is asked again once with the fill model alone, so its hours keep GFS (both segments); for the forecast segment
-  HRRR then counts as empty and RRFS is asked as above (warning ``ANCHOR_RRFS_AFTER_ERROR``).
+  HRRR then counts as empty and RRFS is asked as above (warning ``ANCHOR_RRFS_AFTER_ERROR``). Only a 400 does this.
 - Neither 3 km model has forecast hours: the forecast is GFS alone, warning ``ANCHOR_GFS_ONLY``.
-A 429 / quota refusal stays a refusal (:class:`WeatherQuotaExceeded`, never retried); 5xx and network errors keep
-their behaviour (warning, chunk skipped, stale-if-error cache). Past windows never ask for RRFS (no archive).
+A quota refusal stays a refusal (:class:`WeatherQuotaExceeded`, never retried). Any other 4xx (a 429 that is not a
+quota answer, after :mod:`fire3d.http`'s own backoff; a proxy's 403; a 404), 5xx and network errors keep their
+behaviour (warning, chunk skipped, stale-if-error cache): no fill-alone retry, no RRFS request, and they do not count
+as an empty HRRR answer. Past windows never ask for RRFS (no archive).
 
 ``ensemble(points, start_ms, end_ms, model)`` -> dict, or None when the model has no data for the window
 (Open-Meteo keeps only ~the last 90 days plus the forecast, so every 2025 date returns None); ``model`` is an allowed
@@ -749,7 +751,7 @@ class OpenMeteoSource:
             segments.append(("forecast", int(max(t[0], live_floor)), int(t[-1])))
         anchor_id, fill_id = registry.anchor_ids()[0], registry.fill_id()
         tokens = deterministic_models()          # (anchor, fill) Open-Meteo tokens from the registry
-        error_forecast = False                   # a forecast chunk got a 4xx answer to the combined request
+        error_forecast = False                   # a forecast chunk got a 400 answer to the combined request
         for kind, a, b in segments:
             url = HISTORICAL_URL if kind == "historical-forecast" else FORECAST_URL
             for d0, d1 in date_chunks(a, b):
@@ -760,7 +762,10 @@ class OpenMeteoSource:
                     try:
                         locs, fms = self._chunk(url, pts, tokens, d0, d1, ttl)
                     except http.HttpError as e:
-                        if e.status is None or not 400 <= e.status < 500:
+                        if e.status != 400:
+                            # only a 400 error body is an error answer (PLAN-7 7.1, F11). A 429 that is not a quota
+                            # answer, a proxy's 403 or a 404 keeps the old behaviour (chunk skipped below): asking
+                            # again would only multiply the requests from a rate-limited address (review R1).
                             raise
                         # an error answer (F11): ask once more for the fill model alone, so these hours keep GFS
                         msg = getattr(e, "message", str(e))

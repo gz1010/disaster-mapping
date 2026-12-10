@@ -480,6 +480,37 @@ def test_quota_refusals_are_never_retried(tmp_data_dir, monkeypatch) -> None:
     assert len(fake2.calls) == 2 and len(_rrfs_calls(fake2)) == 1
 
 
+@pytest.mark.parametrize("status, reason", [
+    (429, "Too many concurrent requests"),      # a 429 that is not one of Open-Meteo's quota answers
+    (403, "Forbidden"),                         # a proxy's refusal, say
+    (404, "Not Found"),
+])
+def test_only_a_400_is_an_error_answer(tmp_data_dir, monkeypatch, no_backoff, status: int, reason: str) -> None:
+    """Review R1 (brief 7): only an HTTP 400 error body takes the error-answer path (PLAN-7 7.1, F11). Any other 4xx,
+    a non-quota 429 above all, keeps the old behaviour: fire3d.http's own retries of a 429, then the chunk is skipped
+    with a warning. There is no GFS-alone retry and no RRFS request, so a rate-limited address is not asked 3 times."""
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(dict(request.url.params).get("models", ""))
+        return httpx.Response(status, json={"error": True, "reason": reason})
+
+    shutil.rmtree(Path(f3config.CACHE_DIR) / "http", ignore_errors=True)
+    monkeypatch.setattr(fhttp, "_transport", httpx.MockTransport(handler))
+    monkeypatch.setattr(W, "now_ms", lambda: NOW)
+    monkeypatch.setattr(fhttp.time, "sleep", lambda s: None)
+    W.clear_host_blocks()
+    try:
+        with pytest.raises(W.WeatherError) as ei:
+            W.OpenMeteoSource().deterministic(POINTS, LIVE_A, LIVE_B)
+    finally:
+        W.clear_host_blocks()
+    assert not isinstance(ei.value, W.WeatherQuotaExceeded)
+    assert calls and set(calls) == {"gfs_hrrr,gfs_seamless"}          # one request chain: no GFS alone, no RRFS
+    assert len(calls) == (fhttp.DEFAULT_RETRIES + 1 if status == 429 else 1)   # http's own backoff retries a 429 only
+    assert not ANCHOR_TEXTS & {str(ei.value)}
+
+
 def test_server_errors_are_not_an_empty_hrrr(tmp_data_dir, monkeypatch, no_backoff) -> None:
     """A 5xx keeps today's behaviour (chunk skipped after http's retries); it does not trigger the RRFS request."""
     calls: list[str] = []

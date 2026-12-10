@@ -1326,7 +1326,9 @@ cannot be re-run with RRFS: an RRFS-anchored forecast is untested.
   RRFS fills the anchor slot, GFS the hours after RRFS's 84 h. The run says so in plain words ("NOAA HRRR returned no
   forecast hours, so NOAA RRFS (3 km) was used in its place for the first hours. RRFS has not been tested with this
   fire model yet."); the app tags such runs "In testing" (brief-7 web work).
-- When the combined request gets an error answer (HTTP 4xx), it is asked once more for GFS alone, then RRFS as above.
+- When the combined request gets an error answer (HTTP 400), it is asked once more for GFS alone, then RRFS as above.
+  Any other refusal (a 429 rate limit, a 403, a 404) is not asked again this way: the chunk is skipped as before, so a
+  rate-limited address never sends extra requests (review R1, fixed 2026-12-10).
 - When neither 3 km model has forecast hours, GFS alone is used, with a warning that the tests used HRRR.
 - Every run records its anchor (`forecast.json` `weather.anchor`, and the run list entry), so runs made with RRFS
   can be told apart and scored later.
