@@ -1,0 +1,43 @@
+"""Fixed user-facing strings about weather models (brief 7, PLAN-7 6.1, verbatim; CONTRACT 18.2 and 18.6).
+
+Run warnings go into ``ForecastManifest.warnings`` (the run's own list, never merged with official information); the
+comparison reasons go into ``CompareModel.reason`` / ``ModelCompareResponse.reason``. Plain English for a newcomer:
+model output is experimental, "another model" for the AI model, never "better" or "safe". Model names come from the
+registry labels, never spelled here.
+"""
+
+from __future__ import annotations
+
+# --- the anchor fallback (sources/weather.py, PLAN-7 3.2; backend-foundations) ------------------------------------
+ANCHOR_RRFS_USED = ("NOAA HRRR returned no forecast hours, so NOAA RRFS (3 km) was used in its place for the first "
+                    "hours. RRFS has not been tested with this fire model yet.")
+ANCHOR_RRFS_AFTER_ERROR = ("Open-Meteo refused the request for NOAA HRRR, so NOAA RRFS (3 km) was used in its place "
+                           "for the first hours. RRFS has not been tested with this fire model yet.")
+ANCHOR_GFS_ONLY = ("Neither NOAA HRRR nor NOAA RRFS returned forecast hours, so NOAA GFS (about 13 km) was used. The "
+                   "model's tests used HRRR; expect a coarser picture.")
+ANCHOR_WARNINGS = (ANCHOR_RRFS_USED, ANCHOR_RRFS_AFTER_ERROR, ANCHOR_GFS_ONLY)
+
+# --- AIFS runs (backend-ai-weather, PLAN-7 3.4) --------------------------------------------------------------------
+AIFS_NOTE = ("Weather from ECMWF AIFS, another model, experimental: an AI weather model with about 25 km boxes and "
+             "6-hourly steps filled in to hourly. In testing: not yet scored.")
+# only when a fire run's window starts before the ensemble's first value (critique F18)
+ENSEMBLE_PAST_HELD = ("{label} has no values before {time}. For the {n} hours before that, its runs repeat their "
+                      "first hour, shifted onto NOAA's 3 km weather.")
+
+# --- comparison and outlook reasons (backend-ai-weather, PLAN-7 3.4); quota: sources.weather.quota_message ---------
+COMPARE_LIVE_ONLY = ("Model comparison is for live fires only: weather services keep these forecasts for about 90 "
+                     "days.")
+COMPARE_MODEL_UNAVAILABLE = "{label}: no data could be fetched just now."
+COMPARE_OUT_OF_REACH = "{label} reaches {reach_h} hours ahead; later hours are empty."
+
+
+def ensemble_past_held(label: str, time: str, n: int) -> str:
+    return ENSEMBLE_PAST_HELD.format(label=label, time=time, n=int(n))
+
+
+def compare_model_unavailable(label: str) -> str:
+    return COMPARE_MODEL_UNAVAILABLE.format(label=label)
+
+
+def compare_out_of_reach(label: str, reach_h: int) -> str:
+    return COMPARE_OUT_OF_REACH.format(label=label, reach_h=int(reach_h))

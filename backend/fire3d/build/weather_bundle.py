@@ -7,8 +7,10 @@
   ``manifest.ignition`` (else the AOI centre).
 * :func:`member_weathers` builds forecast members on the 4 x 4 grid:
 
-  - ``gfs025`` / ``ecmwf_ifs025`` (live): Open-Meteo ensemble members bias-corrected to HRRR while HRRR exists,
-    ``x_i = x_hrrr + (x_i − mean_ens)`` in u/v/T/RH space, blended back to the raw members over 6 h after HRRR ends;
+  - a registry ensemble id (live; :mod:`fire3d.weather.registry`, e.g. the GFS, ECMWF IFS and ECMWF AIFS
+    ensembles): Open-Meteo ensemble members bias-corrected to the 3 km anchor (HRRR, or RRFS when HRRR is empty)
+    while it exists, ``x_i = x_anchor + (x_i − mean_ens)`` in u/v/T/RH space, blended back to the raw members over
+    6 h after the anchor ends;
   - ``perturbed``: AR(1) perturbations (τ = 8 h) of the deterministic series; member 0 is unperturbed;
   - ``none``: the deterministic series.
 
@@ -39,6 +41,7 @@ from ..spread.moisture import (daily_gsi, dead_fuel_moisture, ffwi, greenup_frac
                                live_fuel_moisture)
 from ..timeutil import DAY_MS, HOUR_MS, floor_hour_ms, local_month, ms_to_iso, now_ms, zone_of
 from ..types import BuildContext, MemberWeather
+from ..weather import registry
 
 log = logging.getLogger(__name__)
 
@@ -52,8 +55,19 @@ LIVE_PAST_DAYS = 7                        # live window: [max(start, now - 7 d) 
 LIVE_FUTURE_H = 96
 HIST_MAX_DAYS = 45                        # cap on the fallback historical end (SPEC 8.3 time_range rule)
 
-ENSEMBLE_KINDS = ("gfs025", "ecmwf_ifs025", "perturbed", "none")
-DEFAULT_MEMBERS = {"gfs025": 31, "ecmwf_ifs025": 51, "perturbed": 31, "none": 1}
+PERTURBED_MEMBERS = 31                    # default perturbed members ("none" is always 1)
+
+
+def ensemble_kinds() -> tuple[str, ...]:
+    """Every ensemble kind a run may ask for: the allowed registry ensembles, then ``perturbed`` and ``none``."""
+    return registry.ensemble_kinds()
+
+
+def default_members(kind: str) -> int:
+    """Default member count of ``kind``: a registry ensemble's own size, 31 perturbed, 1 for ``none``."""
+    if registry.is_ensemble(kind):
+        return registry.members(kind)
+    return 1 if kind == "none" else PERTURBED_MEMBERS
 PERTURB_TAU_H = 8.0                       # AR(1) decorrelation time
 PERTURB_SPEED_SIGMA = 0.25                # wind speed x exp(0.25 z): lognormal, median 1
 PERTURB_DIR_SD = 20.0                     # deg
@@ -99,10 +113,22 @@ class GridWeather:
     wind_dir_deg: np.ndarray            # FROM, deg clockwise from N
     wind_gust_ms: np.ndarray
     precip_mm: np.ndarray
-    hrrr: np.ndarray
+    hrrr: np.ndarray                    # the anchor had data this hour (the key keeps its pre-brief-7 name)
     source: str
     forecast_from_ms: int | None = None
     fetched_ms: int | None = None
+    anchor: str = ""                    # registry id of the anchor (brief 7); "" -> derived from ``source``
+
+    def __post_init__(self) -> None:
+        if not self.anchor:
+            self.anchor = registry.anchor_from_source(self.source)
+
+    def run_anchor(self) -> str:
+        """The anchor of a run on this (windowed) weather, never empty: :attr:`anchor`, or the fill model when a 3 km
+        anchor had no hour in the window (real data only; the fixtures' mask is unknown)."""
+        if not self.synthetic and self.anchor in registry.anchor_ids() and not np.asarray(self.hrrr, bool).any():
+            return registry.fill_id()
+        return self.anchor
 
     @property
     def synthetic(self) -> bool:
@@ -124,7 +150,8 @@ class GridWeather:
         ff = res.get("forecast_from_ms")
         fetched = res.get("fetched_ms")
         return cls(t_ms=t, hrrr=hrrr, source=str(res.get("source", "unknown")),
-                   forecast_from_ms=None if ff is None else int(ff), fetched_ms=None if fetched is None else int(fetched), **f)
+                   forecast_from_ms=None if ff is None else int(ff), fetched_ms=None if fetched is None else int(fetched),
+                   anchor=str(res.get("anchor") or ""), **f)
 
     @classmethod
     def from_weather_json(cls, d: dict) -> "GridWeather":
@@ -163,10 +190,11 @@ class GridWeather:
 
 
 def save_grid_weather(bdir: Path, gw: GridWeather) -> None:
-    """Write ``sim/weather.npz`` (float32 fields, int64 axis, the HRRR mask and provenance)."""
+    """Write ``sim/weather.npz`` (float32 fields, int64 axis, the anchor mask, the anchor id and provenance)."""
     arrays: dict[str, Any] = {k: np.asarray(getattr(gw, k), dtype=np.float32) for k in _FIELDS}
     bundle.write_npz(Path(bdir) / WEATHER_NPZ, t_ms=np.asarray(gw.t_ms, dtype=np.int64), hrrr=np.asarray(gw.hrrr, dtype=bool),
-                     source=np.array(gw.source), forecast_from_ms=np.int64(-1 if gw.forecast_from_ms is None else gw.forecast_from_ms),
+                     source=np.array(gw.source), anchor=np.array(gw.anchor),
+                     forecast_from_ms=np.int64(-1 if gw.forecast_from_ms is None else gw.forecast_from_ms),
                      fetched_ms=np.int64(-1 if gw.fetched_ms is None else gw.fetched_ms), **arrays)
 
 
@@ -179,9 +207,11 @@ def load_grid_weather(bdir: Path) -> GridWeather | None:
         try:
             z = bundle.read_npz(npz)
             ff, fetched = int(z["forecast_from_ms"]), int(z["fetched_ms"])
+            # files written before brief 7 have no anchor entry: they were HRRR-anchored
+            anchor = str(z["anchor"]) if "anchor" in z else registry.anchor_ids()[0]
             return GridWeather(t_ms=z["t_ms"].astype(np.int64), hrrr=z["hrrr"].astype(bool), source=str(z["source"]),
                                forecast_from_ms=None if ff < 0 else ff, fetched_ms=None if fetched < 0 else fetched,
-                               **{k: z[k].astype(np.float64) for k in _FIELDS})
+                               anchor=anchor, **{k: z[k].astype(np.float64) for k in _FIELDS})
         except (OSError, KeyError, ValueError) as e:
             log.warning("weather: unreadable %s (%s); falling back to %s", npz, e, WEATHER_JSON)
     wj = bdir / WEATHER_JSON
@@ -634,13 +664,16 @@ def build_weather(ctx: BuildContext, source: WeatherSource | None = None) -> Non
 # ---------------------------------------------------------------------------------------------------------------
 class MemberList(list):
     """``list[MemberWeather]`` with provenance: ``source`` (for ForecastManifest.weather.source), ``ensemble`` (the
-    kind actually used, after any fallback) and ``warnings``."""
+    kind actually used, after any fallback), ``anchor`` (registry id of the run's 3 km anchor or fill, never empty)
+    and ``warnings``."""
 
-    def __init__(self, items: Iterable[MemberWeather] = (), *, source: str = "", ensemble: str = "none", warnings: Sequence[str] = ()):
+    def __init__(self, items: Iterable[MemberWeather] = (), *, source: str = "", ensemble: str = "none",
+                 warnings: Sequence[str] = (), anchor: str = ""):
         super().__init__(items)
         self.source = source
         self.ensemble = ensemble
         self.warnings = list(warnings)
+        self.anchor = anchor or registry.anchor_ids()[0]
 
 
 def ar1_series(rng: np.random.Generator, n: int, tau_h: float = PERTURB_TAU_H) -> np.ndarray:
@@ -749,10 +782,12 @@ def _local_month(ms: int, tz: str | None) -> int:
 
 
 def resolve_ensemble(ensemble: str, mode: str) -> str:
-    """``"auto"`` -> gfs025 (live) / perturbed (historical); validates the kind."""
-    kind = ("gfs025" if mode == "live" else "perturbed") if ensemble == "auto" else ensemble
-    if kind not in ENSEMBLE_KINDS:
-        raise ValueError(f"unknown ensemble {ensemble!r} (use auto, {', '.join(ENSEMBLE_KINDS)})")
+    """``"auto"`` -> the registry's default live ensemble (live) / perturbed (historical); validates the kind against
+    the allowed registry rows (a not-allowed row is refused like an unknown name)."""
+    kind = registry.default_ensemble(mode) if ensemble == "auto" else ensemble
+    kinds = ensemble_kinds()
+    if kind not in kinds:
+        raise ValueError(f"unknown ensemble {ensemble!r} (use auto, {', '.join(kinds)})")
     return kind
 
 
@@ -760,11 +795,12 @@ def member_weathers(bundle_dir: Path, start_ms: int, horizon_h: int, ensemble: s
                     *, source: WeatherSource | None = None) -> MemberList:
     """Hourly weather members on the 4 x 4 grid for a forecast from ``start_ms`` over ``horizon_h`` hours.
 
-    ``ensemble``: "gfs025" | "ecmwf_ifs025" (live; falls back to perturbed with a warning when unavailable, e.g. for
-    2025), "perturbed", "none" or "auto". ``members``: how many (default 31 perturbed, all 31 / 51 ensemble members;
-    "none" is always 1). Each member's ``t_ms`` runs hourly from ``floor_hour(start_ms)`` to
+    ``ensemble``: a registry ensemble id (live; falls back to perturbed with a warning when unavailable, e.g. for
+    2025), "perturbed", "none" or "auto". ``members``: how many (default 31 perturbed, all of a registry ensemble's
+    members; "none" is always 1). Each member's ``t_ms`` runs hourly from ``floor_hour(start_ms)`` to
     ``ceil_hour(start_ms + horizon_h)``; fuel moisture is spun up over the 72 h before. Returns a :class:`MemberList`
-    (a list whose ``.source`` / ``.ensemble`` / ``.warnings`` say what was actually used)."""
+    (a list whose ``.source`` / ``.ensemble`` / ``.anchor`` / ``.warnings`` say what was actually used); each member's
+    ``driver`` is the registry ensemble id it came from ("" for perturbed / none)."""
     bdir = Path(bundle_dir)
     manifest = bundle.load_manifest(bdir)
     if not manifest or "grid" not in manifest:
@@ -781,10 +817,10 @@ def member_weathers(bundle_dir: Path, start_ms: int, horizon_h: int, ensemble: s
     src = source if source is not None else OpenMeteoSource()
     warnings: list[str] = []
     gw = deterministic_grid(bdir, manifest, a, t1, src, warnings, prefer_fresh=(mode == "live"))
-    want = int(members) if members is not None else DEFAULT_MEMBERS[kind]
+    want = int(members) if members is not None else default_members(kind)
     raw: list[tuple[str, dict[str, np.ndarray]]] = []
     label_source = gw.source
-    if kind in ("gfs025", "ecmwf_ifs025"):
+    if registry.is_ensemble(kind):
         ens = None
         reason = "synthetic fixture bundle"
         if not gw.synthetic:
@@ -795,7 +831,7 @@ def member_weathers(bundle_dir: Path, start_ms: int, horizon_h: int, ensemble: s
             except Exception as e:   # provider failure: fall back to perturbed members
                 reason = config.mask_secrets(getattr(e, "message", None) or str(e))[:200]
         if ens is None:
-            want = int(members) if members is not None else DEFAULT_MEMBERS["perturbed"]
+            want = int(members) if members is not None else default_members("perturbed")
             warnings.append(f"{kind} ensemble unavailable ({reason}); using {want} perturbed members instead")
             kind = "perturbed"
         else:
@@ -814,7 +850,8 @@ def member_weathers(bundle_dir: Path, start_ms: int, horizon_h: int, ensemble: s
     # the GSI series is fetched for a live bundle only (a hindcast never fetches; California keeps its own rule)
     herb, woody, moist_note = live_moisture_for(bdir, manifest, int(start_ms), gw, fetch_gsi=(mode == "live"))
     warnings.append(moist_note)
-    out = MemberList(source=label_source, ensemble=kind, warnings=warnings)
+    out = MemberList(source=label_source, ensemble=kind, warnings=warnings, anchor=gw.run_anchor())
+    driver = kind if registry.is_ensemble(kind) else ""
     t_out = gw.t_ms[k0:].copy()
     for label, f in raw:
         rh = np.clip(f["rh_pct"], RH_MIN, RH_MAX)
@@ -827,7 +864,7 @@ def member_weathers(bundle_dir: Path, start_ms: int, horizon_h: int, ensemble: s
             rh_pct=rh[k0:].copy(),
             fm1=fm1[k0:].copy(), fm10=fm10[k0:].copy(), fm100=fm100[k0:].copy(),
             fm_live_herb=herb, fm_live_woody=woody, foliar_moisture=float(config.FOLIAR_MOISTURE),
-            label=label,
+            label=label, driver=driver,
         ))
     for w in warnings:
         log.warning("weather members: %s", w)

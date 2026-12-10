@@ -1,19 +1,25 @@
 """Weather sources behind a pluggable interface (SPEC 2, 8.4). Owner: weather agent.
 
 :class:`WeatherSource` is the contract every provider implements; :class:`OpenMeteoSource` is the v1 provider.
-A future ``WeatherNext3Source`` (Google WeatherNext 3 with its 64-member ensemble; out of scope until access is
-granted, see SPEC 0/11) implements the same protocol and plugs into ``build_weather`` / ``member_weathers`` through
-their ``source=`` argument. It is intentionally not implemented here.
+Brief 7: every weather model is a row of :mod:`fire3d.weather.registry` (the one place that names a model, its
+Open-Meteo ``models=`` token, members and status); this module reads the registry and spells no model id. Another
+provider would implement the same protocol and plug into ``build_weather`` / ``member_weathers`` through their
+``source=`` argument. No Google data is used (BRIEF-7 decision 1a).
 
 Return shapes. All series are hourly UTC on ``t_ms`` = int64 epoch ms from ``floor_hour(start_ms)`` to
 ``ceil_hour(end_ms)`` inclusive; P = ``len(points)``; points are ``(lat, lon)``; wind direction is the
 meteorological FROM direction in degrees clockwise from north; wind in m/s.
 
 ``deterministic(points, start_ms, end_ms)`` -> dict
-    source            "open-meteo:gfs_hrrr+gfs_seamless" (live), "open-meteo:historical-forecast:gfs_hrrr" (past), ...
+    source            "open-meteo:<anchor token>+<fill token>" (live), "open-meteo:historical-forecast:<anchor token>"
+                      (past), ... (the provider tokens of the registry rows used, in anchor order)
     t_ms              (T,) int64
     temp_c, rh_pct, dewpoint_c, wind_speed_ms, wind_dir_deg, wind_gust_ms, precip_mm    (T, P) float64, gap-free
-    hrrr              (T,) bool: hours where HRRR itself had values at every point (before any filling)
+    hrrr              (T,) bool: hours where the anchor (HRRR, or its 3 km fallback) itself had values at every point
+                      (before any filling); the key keeps its old name (sim/weather.npz, bias correction)
+    anchor            registry id of the anchor of the first forecast hour (brief 7; never None): the first 3 km
+                      anchor with data there, else the fill; a window with no forecast hour: the first anchor when it
+                      had any hour, else the fill
     forecast_from_ms  first hour that is forecast rather than (re)analysis; None when the window is all past
     fetched_ms, warnings, era5 (bool: ERA5 filled some hours)
 
@@ -21,8 +27,9 @@ Note: Open-Meteo's ``gfs_seamless`` equals ``gfs_hrrr`` wherever HRRR exists, so
 (beyond ~48 h of forecast) with it is seamless up to the model change itself.
 
 ``ensemble(points, start_ms, end_ms, model)`` -> dict, or None when the model has no data for the window
-(Open-Meteo keeps only ~the last 90 days plus the forecast, so every 2025 date returns None)
-    source            "open-meteo:ensemble:gfs025" | "open-meteo:ensemble:ecmwf_ifs025"
+(Open-Meteo keeps only ~the last 90 days plus the forecast, so every 2025 date returns None); ``model`` is an allowed
+registry ensemble id (anything else raises ValueError before any request)
+    source            "open-meteo:ensemble:<provider token>"
     model, t_ms (T,), members ["control", "member01", ...] (N labels)
     temp_c, rh_pct, wind_speed_ms, wind_dir_deg, precip_mm    (N, T, P) float64, gap-free
     fetched_ms, warnings
@@ -57,6 +64,7 @@ import numpy as np
 
 from .. import http
 from ..timeutil import DAY_MS, HOUR_MS, floor_hour_ms, iso_to_ms, ms_to_dt, ms_to_iso, now_ms
+from ..weather import registry
 
 log = logging.getLogger(__name__)
 
@@ -78,8 +86,22 @@ VARS: dict[str, str] = {
 FIELDS: tuple[str, ...] = tuple(VARS.values())
 ENSEMBLE_VARS: tuple[str, ...] = ("temperature_2m", "relative_humidity_2m", "wind_speed_10m", "wind_direction_10m", "precipitation")
 ENSEMBLE_FIELDS: tuple[str, ...] = tuple(VARS[v] for v in ENSEMBLE_VARS)
-ENSEMBLE_SIZES: dict[str, int] = {"gfs025": 31, "ecmwf_ifs025": 51}   # control + perturbed members
-DETERMINISTIC_MODELS = ("gfs_hrrr", "gfs_seamless")                    # primary, fill
+# Model ids, Open-Meteo tokens and member counts (control + perturbed members) come from fire3d.weather.registry.
+
+
+def deterministic_models() -> tuple[str, str]:
+    """The Open-Meteo tokens of the primary 3 km anchor and of the fill model (registry rows; HRRR and GFS today)."""
+    return registry.provider_model(registry.anchor_ids()[0]), registry.provider_model(registry.fill_id())
+
+
+def anchor_of(t: np.ndarray, anchor_mask: np.ndarray, forecast_from_ms: int | None, anchor_id: str) -> str:
+    """Registry id of the anchor of a deterministic result (never None): ``anchor_id`` when it has every point at the
+    first forecast hour; with no forecast hour, when it had any hour at all; else the fill model."""
+    mask = np.asarray(anchor_mask, bool)
+    if forecast_from_ms is not None:
+        hit = mask[np.asarray(t) == int(forecast_from_ms)]
+        return anchor_id if hit.size and bool(hit[0]) else registry.fill_id()
+    return anchor_id if mask.any() else registry.fill_id()
 
 LIVE_TTL_S = 30 * 60.0
 HISTORICAL_TTL_S = 30 * 86400.0
@@ -380,12 +402,12 @@ def _probe_params(label: str, now: int) -> dict[str, str]:
     base = {"latitude": "39.7392", "longitude": "-104.9903", "hourly": "temperature_2m", "timeformat": "unixtime"}
     if label == "historical-forecast":
         d = ms_to_iso(now - 30 * DAY_MS)[:10]
-        return {**base, "models": DETERMINISTIC_MODELS[0], "start_date": d, "end_date": d}
+        return {**base, "models": deterministic_models()[0], "start_date": d, "end_date": d}
     if label == "archive":
         d = ms_to_iso(now - (ERA5_DELAY_DAYS + 4) * DAY_MS)[:10]
         return {**base, "start_date": d, "end_date": d}
     if label == "ensemble":
-        return {**base, "models": "gfs025", "forecast_days": "1"}
+        return {**base, "models": registry.provider_model(registry.default_ensemble("live")), "forecast_days": "1"}
     return {**base, "forecast_days": "1"}
 
 
@@ -431,7 +453,7 @@ def probe_open_meteo(timeout: float = PROBE_TIMEOUT_S) -> dict:
 class WeatherSource(Protocol):
     """Hourly weather at a list of (lat, lon) points (shapes in the module docstring).
 
-    Implementations: :class:`OpenMeteoSource`. A future ``WeatherNext3Source`` implements this same protocol."""
+    Implementations: :class:`OpenMeteoSource`. Models are rows of :mod:`fire3d.weather.registry`."""
 
     name: str
 
@@ -440,7 +462,7 @@ class WeatherSource(Protocol):
         ...
 
     def ensemble(self, points: Sequence[tuple[float, float]], start_ms: int, end_ms: int, model: str) -> dict | None:
-        """Ensemble members per point (``model`` "gfs025" | "ecmwf_ifs025"), or None if unavailable."""
+        """Ensemble members per point (``model`` an allowed registry ensemble id), or None if unavailable."""
         ...
 
 
@@ -703,11 +725,12 @@ class OpenMeteoSource:
         if t[-1] >= live_floor:
             segments.append(("forecast", int(max(t[0], live_floor)), int(t[-1])))
         hourly_list = ",".join(VARS)
+        tokens = deterministic_models()          # (anchor, fill) Open-Meteo tokens from the registry
         for kind, a, b in segments:
             url = HISTORICAL_URL if kind == "historical-forecast" else FORECAST_URL
             for d0, d1 in date_chunks(a, b):
                 archived = kind == "historical-forecast" and now - (iso_to_ms(d1) + DAY_MS) > 7 * DAY_MS
-                params = {**_coord_params(pts), "hourly": hourly_list, "models": ",".join(DETERMINISTIC_MODELS),
+                params = {**_coord_params(pts), "hourly": hourly_list, "models": ",".join(tokens),
                           "wind_speed_unit": "ms", "timeformat": "unixtime", "start_date": d0, "end_date": d1}
                 try:
                     resp = om_request(url, params, HISTORICAL_TTL_S if archived else LIVE_TTL_S, REQUEST_TIMEOUT_S)
@@ -721,17 +744,17 @@ class OpenMeteoSource:
                     continue
                 for p, hourly in enumerate(locs):
                     for om, f in VARS.items():
-                        _place(hourly, f"{om}_{DETERMINISTIC_MODELS[0]}", t, hrrr[f], p)
-                        _place(hourly, f"{om}_{DETERMINISTIC_MODELS[1]}", t, gfs[f], p)
+                        _place(hourly, f"{om}_{tokens[0]}", t, hrrr[f], p)
+                        _place(hourly, f"{om}_{tokens[1]}", t, gfs[f], p)
                 endpoints.append(kind)
                 fetched.append(resp.fetched_ms)
         hrrr_mask = complete_hours(hrrr)
         merged = merge_fields(hrrr, gfs, self.blend_h)
         used: list[str] = []
         if np.isfinite(hrrr["temp_c"]).any():
-            used.append("gfs_hrrr")
+            used.append(tokens[0])
         if (~np.isfinite(hrrr["temp_c"]) & np.isfinite(gfs["temp_c"])).any():
-            used.append("gfs_seamless")
+            used.append(tokens[1])
             n_fill = int((~hrrr_mask & complete_hours(gfs)).sum())
             if "forecast" not in endpoints and n_fill:
                 warnings.append(f"HRRR missing for {n_fill} h; filled with GFS")
@@ -782,18 +805,22 @@ class OpenMeteoSource:
             source = prefix + "+".join(used)
         ff = floor_hour_ms(now) + HOUR_MS
         forecast_from = int(max(ff, t[0])) if t[-1] >= ff else None
+        anchor = anchor_of(t, hrrr_mask, forecast_from, registry.anchor_ids()[0])
         out: dict[str, Any] = {"source": source, "t_ms": t}
         out.update({f: final[f] for f in FIELDS})
-        out.update({"hrrr": hrrr_mask, "forecast_from_ms": forecast_from, "fetched_ms": max(fetched) if fetched else now,
-                    "warnings": warnings, "era5": era5_used})
+        out.update({"hrrr": hrrr_mask, "anchor": anchor, "forecast_from_ms": forecast_from,
+                    "fetched_ms": max(fetched) if fetched else now, "warnings": warnings, "era5": era5_used})
         return out
 
     # --- ensemble ----------------------------------------------------------------------------------------------
     def ensemble(self, points: Sequence[tuple[float, float]], start_ms: int, end_ms: int, model: str) -> dict | None:
-        """All members of ``model`` ("gfs025" 31, "ecmwf_ifs025" 51) at ``points``; None if out of range/failed
-        (the reason is kept in :attr:`last_error`)."""
-        if model not in ENSEMBLE_SIZES:
-            raise ValueError(f"unknown ensemble model {model!r} (use one of {sorted(ENSEMBLE_SIZES)})")
+        """All members of ``model`` (an allowed registry ensemble id; its row gives the Open-Meteo token and the member
+        count) at ``points``; None if out of range/failed (the reason is kept in :attr:`last_error`). A model that is
+        not an allowed registry row raises ValueError before any request."""
+        if model not in registry.ensemble_ids():
+            raise ValueError(f"unknown ensemble model {model!r} (use one of {sorted(registry.ensemble_ids())})")
+        token = registry.provider_model(model)
+        size = registry.members(model)
         pts = _norm_points(points)
         t = hourly_axis(start_ms, end_ms)
         T, P = len(t), len(pts)
@@ -805,7 +832,7 @@ class OpenMeteoSource:
         raw: dict[str, dict[str, np.ndarray]] = {}
         fetched: list[int] = []
         for d0, d1 in date_chunks(int(t[0]), int(t[-1])):
-            params = {**_coord_params(pts), "hourly": ",".join(ENSEMBLE_VARS), "models": model, "wind_speed_unit": "ms",
+            params = {**_coord_params(pts), "hourly": ",".join(ENSEMBLE_VARS), "models": token, "wind_speed_unit": "ms",
                       "timeformat": "unixtime", "start_date": d0, "end_date": d1}
             try:
                 resp = om_request(ENSEMBLE_URL, params, LIVE_TTL_S, REQUEST_TIMEOUT_S)
@@ -845,9 +872,9 @@ class OpenMeteoSource:
         if not kept:
             self.last_error = f"{model} ensemble returned no usable members"
             return None
-        if len(kept) < ENSEMBLE_SIZES[model]:
-            warnings.append(f"{model}: {len(kept)} of {ENSEMBLE_SIZES[model]} members available")
-        out: dict[str, Any] = {"source": f"open-meteo:ensemble:{model}", "model": model, "t_ms": t, "members": kept}
+        if len(kept) < size:
+            warnings.append(f"{model}: {len(kept)} of {size} members available")
+        out: dict[str, Any] = {"source": f"open-meteo:ensemble:{token}", "model": model, "t_ms": t, "members": kept}
         out.update({f: np.stack(cols[f]) for f in ENSEMBLE_FIELDS})
         out.update({"fetched_ms": max(fetched) if fetched else now, "warnings": warnings})
         return out

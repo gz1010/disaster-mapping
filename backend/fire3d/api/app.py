@@ -43,6 +43,7 @@ from ..contracts import AircraftResponse, ForecastRequest, HealthResponse, Incid
 from ..http import _MaskSecretsFilter
 from ..sources import aircraft as aircraft_src
 from ..timeutil import HOUR_MS, now_ms
+from ..weather import registry as weather_registry
 from . import jobs as jobs_mod
 from . import live
 from . import extras as extras_routes
@@ -622,6 +623,9 @@ def start_forecast(incident_id: str, req: ForecastRequest | None = Body(default=
         raise _http_error(422, f"horizon_h must be 1..{MAX_HORIZON_H}")
     if req.members is not None and not 1 <= req.members <= MAX_MEMBERS:
         raise _http_error(422, f"members must be 1..{MAX_MEMBERS}")
+    if req.ensemble != "auto" and req.ensemble not in weather_registry.ensemble_kinds():
+        # brief 7: only allowed registry rows run (the request literal already refuses unknown names)
+        raise _http_error(422, f"ensemble {req.ensemble!r} is not available")
     tr = m.get("time_range") or {}
     start_ms = req.start_ms           # None -> spread.ensemble's SPEC 6 default (live now_ms, historical ignition + 24 h)
     if start_ms is not None and not int(tr.get("start_ms", start_ms)) <= start_ms <= int(tr.get("end_ms", start_ms)) + HOUR_MS:

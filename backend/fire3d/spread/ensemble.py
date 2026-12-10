@@ -44,6 +44,7 @@ from .. import config
 from ..contracts import ForecastManifest, validate_strict
 from ..timeutil import local_month, ms_to_dt, ms_to_iso, now_ms, zone_of
 from ..types import MemberWeather, ProgressFn, SpreadSettings, StaticInputs, no_progress, record_issuer_of
+from ..weather import registry
 from . import engine, moisture
 from .validate import skill_entry, skill_from_arrays
 
@@ -52,7 +53,6 @@ log = logging.getLogger(__name__)
 NEVER = config.NEVER
 QUANTILES = (10, 50, 90)
 LEAD_HOURS = (12, 24, 48, 72)
-ENSEMBLES = ("gfs025", "ecmwf_ifs025", "perturbed", "none")
 BUDGET_S = float(os.environ.get("FIRE3D_FORECAST_BUDGET_S", "240"))   # all members (SPEC target < 5 min in total)
 MIN_MEMBER_CAP_S = 20.0
 CHUNK_H = 12.0                   # simulated hours between wall-clock checks at full resolution
@@ -164,12 +164,14 @@ def ros_series_ch_h(arrival: np.ndarray, spread_rate_m_min: np.ndarray, ignition
 # Setup: start, ensemble, ignition, weather members
 # ----------------------------------------------------------------------------------------------------------------
 def resolve_ensemble(mode: str, ensemble: str) -> str:
-    """``"auto"`` -> gfs025 (live) / perturbed (historical); other values are validated."""
+    """``"auto"`` -> the registry's default live ensemble (live) / perturbed (historical); other values are validated
+    against the allowed registry rows plus perturbed / none."""
     e = (ensemble or "auto").strip().lower()
     if e == "auto":
-        return "gfs025" if mode == "live" else "perturbed"
-    if e not in ENSEMBLES:
-        raise ValueError(f"unknown ensemble {ensemble!r} (use auto, {', '.join(ENSEMBLES)})")
+        return registry.default_ensemble(mode)
+    kinds = registry.ensemble_kinds()
+    if e not in kinds:
+        raise ValueError(f"unknown ensemble {ensemble!r} (use auto, {', '.join(kinds)})")
     return e
 
 
@@ -352,7 +354,7 @@ def _infer_ensemble(requested: str, members: list[MemberWeather]) -> str:
     labels = [str(m.label).lower() for m in members]
     if any(lb.startswith("perturbed") for lb in labels):
         return "perturbed"
-    if requested in ("gfs025", "ecmwf_ifs025") and len(members) == 1:
+    if registry.is_ensemble(requested) and len(members) == 1:
         return "none"
     return requested
 
@@ -360,6 +362,13 @@ def _infer_ensemble(requested: str, members: list[MemberWeather]) -> str:
 def load_member_weathers(bundle_dir: Path, start_ms: int, horizon_h: int, ensemble: str,
                          members: int | None = None) -> tuple[list[MemberWeather], str, str, list[str]]:
     """Weather members for the run: ``(members, ensemble_kind, weather_source, warnings)``."""
+    mws, kind, source, warnings, _ = load_member_weathers_anchored(bundle_dir, start_ms, horizon_h, ensemble, members)
+    return mws, kind, source, warnings
+
+
+def load_member_weathers_anchored(bundle_dir: Path, start_ms: int, horizon_h: int, ensemble: str,
+                                  members: int | None = None) -> tuple[list[MemberWeather], str, str, list[str], str]:
+    """As :func:`load_member_weathers`, plus the run's anchor (a registry id, never empty; brief 7)."""
     bdir = Path(bundle_dir)
     warnings: list[str] = []
     det_source = "unknown"
@@ -370,6 +379,7 @@ def load_member_weathers(bundle_dir: Path, start_ms: int, horizon_h: int, ensemb
     mws: list[MemberWeather] | None = None
     kind = ensemble
     provided_source = None
+    anchor = registry.anchor_from_source(det_source)
     try:
         from ..build import weather_bundle
 
@@ -380,6 +390,7 @@ def load_member_weathers(bundle_dir: Path, start_ms: int, horizon_h: int, ensemb
         # weather_bundle returns a MemberList whose .ensemble/.source/.warnings say what was actually used
         kind = str(getattr(res, "ensemble", "") or _infer_ensemble(ensemble, mws))
         provided_source = getattr(res, "source", None) or None
+        anchor = str(getattr(res, "anchor", "") or anchor)
         warnings += [f"weather: {config.mask_secrets(w)}" for w in (getattr(res, "warnings", None) or [])]
     except Exception as e:  # noqa: BLE001 - any failure falls back to weather.json
         msg = config.mask_secrets(f"{type(e).__name__}: {e}")
@@ -392,8 +403,8 @@ def load_member_weathers(bundle_dir: Path, start_ms: int, horizon_h: int, ensemb
                                 f"({config.mask_secrets(e2)})") from e2
         warnings.append(f"ensemble weather {ensemble!r} unavailable ({msg[:160]}); used {kind} members built from weather.json")
         source = f"{det_source}+perturbed(fallback)" if kind == "perturbed" else f"{det_source}(fallback)"
-        return mws[: members or len(mws)], kind, source, warnings
-    if kind not in ENSEMBLES:
+        return mws[: members or len(mws)], kind, source, warnings, anchor
+    if kind not in registry.ensemble_kinds():
         kind = _infer_ensemble(ensemble, mws)
     if kind != ensemble and not any("instead" in w or "unavailable" in w for w in warnings):
         warnings.append(f"requested ensemble {ensemble!r}, the weather module provided {kind!r} members")
@@ -401,13 +412,13 @@ def load_member_weathers(bundle_dir: Path, start_ms: int, horizon_h: int, ensemb
         mws = mws[:members]
     if provided_source:
         source = str(provided_source)
-    elif kind in ("gfs025", "ecmwf_ifs025"):
-        source = f"open-meteo:ensemble:{kind}"
+    elif registry.is_ensemble(kind):
+        source = f"open-meteo:ensemble:{registry.provider_model(kind)}"
     elif kind == "perturbed":
         source = f"{det_source}+perturbed"
     else:
         source = det_source
-    return mws, kind, source, warnings
+    return mws, kind, source, warnings, anchor
 
 
 @dataclass
@@ -436,6 +447,7 @@ class ForecastSetup:
     percent_contained: float | None = None  # live: the record's containment (manifest summary)
     issuer: str = "CAL FIRE"               # who published that record (summary.record_issuer, CONTRACT 14.12.5)
     time_zone: str | None = None           # the fire's zone, for the start note (CONTRACT 14.9.7)
+    anchor: str = ""                       # registry id of the run's 3 km anchor or fill (brief 7); "" -> first anchor
 
     @property
     def start_h(self) -> float:
@@ -488,7 +500,7 @@ def prepare_forecast(
     warnings += w_ign
     progress("weather", 0.0, f"loading {kind} weather members")
     dets = load_polar_detections(bdir)
-    mws, kind, source, w_wx = load_member_weathers(bdir, start, horizon, kind, members)
+    mws, kind, source, w_wx, anchor = load_member_weathers_anchored(bdir, start, horizon, kind, members)
     warnings += w_wx
     progress("weather", 1.0, f"{len(mws)} {kind} member(s) ready")
     return ForecastSetup(
@@ -514,6 +526,7 @@ def prepare_forecast(
         percent_contained=float(contained) if contained is not None else None,
         issuer=record_issuer_of(man.get("summary") or {}),
         time_zone=zone_of(man),
+        anchor=anchor,
     )
 
 
@@ -1006,8 +1019,27 @@ def _unique_run_id(bdir: Path, start_ms: int, ensemble: str, salt: str) -> str:
     raise ForecastError("could not allocate a forecast run id")
 
 
+def run_anchor(setup: ForecastSetup) -> str:
+    """The run's anchor, never empty (runs set up before brief 7 were HRRR-anchored)."""
+    return setup.anchor or registry.anchor_ids()[0]
+
+
+def weather_entry(setup: ForecastSetup, members: int, issued: int) -> dict:
+    """``ForecastManifest.weather``: source, ensemble and members, plus (brief 7) the run's ``drivers`` (the registry
+    ensemble it used; absent for perturbed / none), ``anchor`` and ``anchor_label``."""
+    anchor = run_anchor(setup)
+    out: dict = {"source": setup.weather_source, "ensemble": setup.ensemble, "members": int(members)}
+    if registry.is_ensemble(setup.ensemble):
+        out["drivers"] = [registry.driver(setup.ensemble, int(issued))]
+    out["anchor"] = anchor
+    m = registry.find(anchor)
+    if m is not None:
+        out["anchor_label"] = m.label
+    return out
+
+
 def _summary_entry(run_id: str, status: str, issued: int, setup: ForecastSetup, members: int) -> dict:
-    return {
+    entry = {
         "run_id": run_id,
         "status": status,
         "issued_ms": int(issued),
@@ -1017,6 +1049,9 @@ def _summary_entry(run_id: str, status: str, issued: int, setup: ForecastSetup, 
         "members": int(members),
         "file": f"{fbundle.FORECASTS_DIR}/{run_id}/forecast.json",
     }
+    if status == "ready":                # brief 7 (F3): a ready run records its anchor; a running entry has none
+        entry["anchor"] = run_anchor(setup)
+    return entry
 
 
 def _put_entry(bdir: Path, entry: dict, issued: int) -> None:
@@ -1070,8 +1105,8 @@ def run_forecast(
     flame_length_p50) and prepend its ForecastSummary to ``manifest.forecasts`` (running -> ready / error).
 
     Defaults (SPEC 6): live start = ``time_range.now_ms`` (the latest observation, which can be a confirmed satellite
-    pass after the last detection), historical = ignition + 24 h; ``"auto"`` ensemble =
-    gfs025 (live) / perturbed (historical). Keyword extras: ``settings`` (spread_adjustment, crown, ...),
+    pass after the last detection), historical = ignition + 24 h; ``"auto"`` ensemble = the registry's default live
+    ensemble (live) / perturbed (historical). Keyword extras: ``settings`` (spread_adjustment, crown, ...),
     ``workers`` and ``budget_s`` (0 disables the downsample fallback).
 
     Errors while setting up (no bundle/static inputs, bad start or horizon, no weather) raise before any manifest
@@ -1157,7 +1192,7 @@ def run_forecast(
             "horizon_h": int(setup.horizon_h),
             "time_origin_ms": int(setup.time_origin_ms),
             "model": _model_info(settings, sim_res),
-            "weather": {"source": setup.weather_source, "ensemble": setup.ensemble, "members": int(n)},
+            "weather": weather_entry(setup, n, issued),
             "layers": layers,
             "series": {
                 "t_ms": [int(setup.start_ms + int(k) * config.MS_PER_H) for k in hours],
@@ -1185,7 +1220,7 @@ def run_forecast(
                 "run_id": run_id, "incident_id": setup.incident_id, "status": "error", "error": err,
                 "issued_ms": int(issued), "start_ms": int(setup.start_ms), "horizon_h": int(setup.horizon_h),
                 "time_origin_ms": int(setup.time_origin_ms), "model": _model_info(settings, setup.res_m),
-                "weather": {"source": setup.weather_source, "ensemble": setup.ensemble, "members": int(n)},
+                "weather": weather_entry(setup, n, issued),
                 "layers": _layer_infos_placeholder(run_id, m),
                 "series": {"t_ms": [], "area_acres_p10": [], "area_acres_p50": [], "area_acres_p90": [], "ros_ch_per_h_p50": []},
                 "runtime_s": round(time.perf_counter() - t_wall, 2), "warnings": warnings,

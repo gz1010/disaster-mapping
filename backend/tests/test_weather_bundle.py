@@ -18,6 +18,7 @@ from fire3d.sources.weather import WeatherError, WeatherSource, ceil_hour_ms, de
 from fire3d.spread import moisture as mo
 from fire3d.timeutil import DAY_MS, HOUR_MS, floor_hour_ms, iso_to_ms, ms_to_iso
 from fire3d.types import BuildContext, MemberWeather
+from fire3d.weather import registry
 
 NOW = iso_to_ms("2026-10-16T12:30:00Z")
 IGN_XZ = (1200.0, -800.0)
@@ -33,8 +34,9 @@ class FakeSource:
     name = "fake"
 
     def __init__(self, grid: Grid, *, hrrr_until: int | None = None, forecast_from: int | None = None, ens: bool = True,
-                 rh_low: bool = False, fail: bool = False):
+                 rh_low: bool = False, fail: bool = False, anchor: str | None = None):
         self.grid = grid
+        self.anchor = anchor                  # brief 7: the deterministic result's anchor key (None: not given)
         self.hrrr_until = hrrr_until
         self.forecast_from = forecast_from
         self.ens = ens
@@ -63,6 +65,8 @@ class FakeSource:
         hrrr = np.ones(len(t), dtype=bool) if self.hrrr_until is None else t < self.hrrr_until
         ff = self.forecast_from if self.forecast_from is not None and t[-1] >= self.forecast_from else None
         out.update({"hrrr": hrrr, "forecast_from_ms": ff, "fetched_ms": NOW, "warnings": ["fake det warning"]})
+        if self.anchor is not None:
+            out["anchor"] = self.anchor
         return out
 
     def ensemble(self, points, start_ms, end_ms, model):
@@ -70,7 +74,7 @@ class FakeSource:
         if not self.ens:
             self.last_error = "fake: no ensemble"
             return None
-        size = {"gfs025": 31, "ecmwf_ifs025": 51}[model]
+        size = registry.members(model)
         t = hourly_axis(start_ms, end_ms)
         f = self.fields(points, t)
         u, v = wind_to_uv(f["wind_speed_ms"], f["wind_dir_deg"])
@@ -428,3 +432,51 @@ def test_build_weather_historical_end_fallback(tmp_data_dir: Path) -> None:
     WB.build_weather(ctx, source=FakeSource(ctx.fire_grid))
     wf = validate_strict(WeatherFile, (ctx.bundle_dir / "weather.json").read_bytes())
     assert wf.t_ms[-1] == ctx.time_origin_ms + (45 * 24 + 72) * HOUR_MS
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# Brief 7: the anchor in sim/weather.npz and on the member list; MemberWeather.driver
+# ----------------------------------------------------------------------------------------------------------------
+def test_anchor_round_trips_through_weather_npz(tmp_data_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(WB, "water_year_precip", _fake_water_year_precip)
+    ctx, _ = make_ctx(tmp_data_dir, "historical", iso_to_ms("2025-01-08T02:18:00Z"))
+    rrfs = registry.anchor_ids()[1]
+    WB.build_weather(ctx, source=FakeSource(ctx.fire_grid, anchor=rrfs))
+    assert WB.load_grid_weather(ctx.bundle_dir).anchor == rrfs
+    # a file written before brief 7 has no anchor entry: read as HRRR
+    npz = ctx.bundle_dir / WB.WEATHER_NPZ
+    z = dict(np.load(npz))
+    z.pop("anchor")
+    np.savez_compressed(npz, **z)
+    assert WB.load_grid_weather(ctx.bundle_dir).anchor == registry.anchor_ids()[0]
+
+
+def test_grid_weather_anchor_defaults_and_run_anchor(hist) -> None:
+    ctx, _, _ = hist
+    gw = WB.load_grid_weather(ctx.bundle_dir)
+    assert gw.anchor == registry.anchor_ids()[0]                      # the fake gives no anchor key: derived
+    assert gw.run_anchor() == registry.anchor_ids()[0]
+    none = WB.GridWeather(**{**gw.__dict__, "hrrr": np.zeros_like(gw.hrrr)})
+    assert none.run_anchor() == registry.fill_id()                    # no anchor hour in the window: the fill
+    fixture = WB.GridWeather(**{**gw.__dict__, "hrrr": np.zeros_like(gw.hrrr), "source": "fixture:x", "anchor": ""})
+    assert fixture.anchor == registry.anchor_ids()[0] and fixture.run_anchor() == fixture.anchor
+    gfs = WB.GridWeather(**{**gw.__dict__, "source": "open-meteo:" + registry.provider_model(registry.fill_id()), "anchor": ""})
+    assert gfs.anchor == registry.fill_id()
+
+
+def test_members_carry_driver_and_anchor(live) -> None:
+    ctx, _ = live
+    rrfs = registry.anchor_ids()[1]
+    src = FakeSource(ctx.fire_grid, hrrr_until=floor_hour_ms(NOW) + 40 * HOUR_MS,
+                     forecast_from=floor_hour_ms(NOW) + HOUR_MS, anchor=rrfs)
+    aifs = registry.ensemble_ids()[-1]
+    ml = WB.member_weathers(ctx.bundle_dir, NOW, 24, aifs, source=src)
+    assert ml.ensemble == aifs and len(ml) == registry.members(aifs) and ml.anchor == rrfs
+    assert {m.driver for m in ml} == {aifs}
+    pert = WB.member_weathers(ctx.bundle_dir, NOW, 24, "perturbed", members=2, source=src)
+    assert pert.anchor == rrfs and {m.driver for m in pert} == {""}
+    back = pickle.loads(pickle.dumps(ml))
+    assert back.anchor == rrfs and back[0].driver == aifs
+    # no anchor hour in the run's window (HRRR ended before it): the run's anchor is the fill
+    gone = FakeSource(ctx.fire_grid, hrrr_until=floor_hour_ms(NOW) - 400 * HOUR_MS, forecast_from=floor_hour_ms(NOW) + HOUR_MS)
+    assert WB.member_weathers(ctx.bundle_dir, NOW, 24, "none", source=gone).anchor == registry.fill_id()

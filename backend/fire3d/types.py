@@ -76,6 +76,7 @@ class MemberWeather:                    # one ensemble member; hourly on the 4x4
     fm_live_woody: float                # kg/kg
     foliar_moisture: float              # kg/kg
     label: str                          # "control", "member07", "perturbed-03" ...
+    driver: str = ""                    # registry id of the weather model it came from (brief 7); "" perturbed/none
 
 
 @dataclass

@@ -27,6 +27,7 @@ import time
 from typing import Any, Sequence
 
 from . import config
+from .weather import registry
 
 
 def _progress_printer():
@@ -404,7 +405,7 @@ def build_parser() -> argparse.ArgumentParser:
         f.add_argument("incident", help="incident id or name")
         f.add_argument("--start", required=start_required, help="ISO start time (UTC unless an offset is given)")
         f.add_argument("--horizon", type=int, default=72, help="hours (default 72)")
-        f.add_argument("--ensemble", choices=("auto", "gfs025", "ecmwf_ifs025", "perturbed", "none"), default="auto")
+        f.add_argument("--ensemble", choices=("auto", *registry.ensemble_kinds()), default="auto")
         f.add_argument("--members", type=int, default=None)
         f.set_defaults(func=_cmd_forecast if name == "forecast" else _cmd_hindcast)
 

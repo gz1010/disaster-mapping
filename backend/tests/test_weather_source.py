@@ -172,7 +172,7 @@ class FakeOpenMeteo:
             for var in variables:
                 base = truth(var, la, lo, ts.astype(float))
                 if kind == "ensemble":
-                    size = {"gfs025": 31, "ecmwf_ifs025": 51}[models[0]]
+                    size = {"gfs025": 31, "ecmwf_ifs025": 51, "ecmwf_aifs025": 51}[models[0]]
                     for k in range(size):
                         key = var if k == 0 else f"{var}_member{k:02d}"
                         val = base + (0.1 * k if var == "temperature_2m" else 0.0)

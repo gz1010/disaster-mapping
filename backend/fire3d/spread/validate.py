@@ -40,6 +40,7 @@ import numpy as np
 from .. import bundle as fbundle
 from .. import config
 from ..types import ProgressFn, SpreadSettings, StaticInputs, no_progress
+from ..weather import registry
 
 log = logging.getLogger(__name__)
 
@@ -751,7 +752,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     h.add_argument("bundles", nargs="+", help="bundle directories or incident ids; 'id:6,12,24' gives that bundle its own offsets")
     h.add_argument("--offsets", nargs="+", type=float, default=[24.0, 48.0], help="start offsets after ignition (h)")
     h.add_argument("--adjustments", nargs="+", type=float, default=[0.5, 0.75, 1.0, 1.5, 2.0])
-    h.add_argument("--ensemble", default="none", choices=("none", "perturbed", "gfs025", "ecmwf_ifs025", "auto"))
+    h.add_argument("--ensemble", default="none", choices=("none", "perturbed", *registry.ensemble_ids(), "auto"))
     h.add_argument("--members", type=int, default=None)
     h.add_argument("--horizon", type=int, default=72)
     h.add_argument("--workers", type=int, default=None)

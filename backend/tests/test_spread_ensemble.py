@@ -233,3 +233,55 @@ def test_default_historical_start() -> None:
     assert ensemble.data_end_ms({"mode": "historical", "time_range": {"end_ms": 5, "now_ms": 5}}) == 5 + ensemble.HISTORICAL_FINAL_MS
     assert ensemble.data_end_ms({"mode": "historical", "time_range": {"end_ms": 5, "now_ms": 5},
                                  "summary": {"contained_ms": 9 * H}}) == 9 * H
+
+
+# --- brief 7: drivers and anchor in forecast.json and in the run summary (PLAN-7 3.2, F3) ---------------------------
+def _fake_member_list(kind: str, anchor: str, n: int = 2):
+    """member_weathers stand-in returning a MemberList that names its ensemble kind and anchor."""
+
+    def fake(bundle_dir, start_ms, horizon_h, ens, members=None):
+        items = [make_weather(t0=ORIGIN - 72 * H, hours=300, speed_kmh=20.0, label=f"member{i:02d}") for i in range(n)]
+        return weather_bundle.MemberList(items, source=f"test:{kind}", ensemble=kind, warnings=[], anchor=anchor)
+
+    return fake
+
+
+def test_forecast_json_records_drivers_and_anchor(tmp_data_dir, monkeypatch) -> None:
+    from fire3d.weather import registry
+
+    bdir = make_bundle(tmp_data_dir / "incidents", iid="drivers-test", m=32, ignition_rc=(16, 10), mode="live",
+                       data_end_h=10.0)
+    kind = registry.ensemble_ids()[-1]                       # the AI ensemble row (shadow)
+    rrfs = registry.anchor_ids()[1]
+    monkeypatch.setattr(weather_bundle, "member_weathers", _fake_member_list(kind, rrfs))
+    fm = ensemble.run_forecast(bdir, horizon_h=6, ensemble=kind, workers=1)
+    doc = bundle.read_json(bdir / "forecasts" / fm.run_id / "forecast.json")
+    assert contract_problems(ForecastManifest, doc) == []
+    w = doc["weather"]
+    assert w["ensemble"] == kind and w["anchor"] == rrfs and w["anchor_label"] == registry.label(rrfs)
+    assert [d["id"] for d in w["drivers"]] == [kind]
+    d = w["drivers"][0]
+    assert d["status"] == registry.get(kind).status == "shadow" and d["family"] == "ai" and d["members"] == 51
+    assert d["init_ms"] is None and str(registry.get(kind).credit).split("{year}")[0] in d["credit"]
+    entry = bundle.load_manifest(bdir)["forecasts"][0]
+    assert entry["run_id"] == fm.run_id and entry["status"] == "ready" and entry["anchor"] == rrfs
+
+
+def test_perturbed_runs_have_no_drivers_and_an_anchor(tmp_data_dir, monkeypatch) -> None:
+    from fire3d.weather import registry
+
+    bdir = make_bundle(tmp_data_dir / "incidents", iid="anchor-test", m=32, ignition_rc=(16, 10))
+    monkeypatch.setattr(weather_bundle, "member_weathers", _fake_members(n=2))   # a plain list: no anchor given
+    fm = ensemble.run_forecast(bdir, start_ms=ORIGIN + 8 * H, horizon_h=4, ensemble="perturbed", workers=1)
+    doc = bundle.read_json(bdir / "forecasts" / fm.run_id / "forecast.json")
+    assert "drivers" not in doc["weather"]
+    assert doc["weather"]["anchor"] in registry.anchor_order()            # never None
+    assert doc["weather"]["anchor_label"] == registry.label(doc["weather"]["anchor"])
+    assert bundle.load_manifest(bdir)["forecasts"][0]["anchor"] == doc["weather"]["anchor"]
+
+
+def test_running_summary_has_no_anchor() -> None:
+    setup = type("S", (), {"start_ms": 1, "horizon_h": 6, "ensemble": "none", "anchor": "x"})()
+    assert "anchor" not in ensemble._summary_entry("fc-x", "running", 5, setup, 1)
+    assert ensemble._summary_entry("fc-x", "ready", 5, setup, 1)["anchor"] == "x"
+    assert "anchor" not in ensemble._summary_entry("fc-x", "error", 5, setup, 1)

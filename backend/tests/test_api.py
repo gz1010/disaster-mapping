@@ -324,6 +324,25 @@ def test_forecast_defaults_and_validation(client, fake):
     assert [f["run_id"] for f in d["manifest"]["forecasts"]] == ["fx-003", "fx-002", "fx-001"]
 
 
+def test_forecast_refuses_models_outside_the_registry(client, fake, monkeypatch):
+    """Brief 7 (D1): WeatherNext is not a choice; a registry row turned not allowed is refused too (422, no job)."""
+    import dataclasses
+
+    from fire3d.weather import registry
+
+    pipeline.build_incident(HIST)
+    url = f"/api/incidents/{HIST}/forecast"
+    n = len(fake.forecast_args)
+    for bad in ("weathernext", "weathernext3", "WeatherNext", "hrrr", "rrfs_conus"):
+        assert client.post(url, json={"ensemble": bad}).status_code == 422, bad
+    aifs = registry.ensemble_ids()[-1]
+    monkeypatch.setattr(registry, "ROWS", tuple(dataclasses.replace(m, allowed=False) if m.id == aifs else m
+                                                for m in registry.ROWS))
+    r = client.post(url, json={"ensemble": aifs})
+    assert r.status_code == 422 and "not available" in r.json()["detail"]
+    assert len(fake.forecast_args) == n                                   # no job was started
+
+
 def test_forecast_live_default_and_errors(client, fake):
     m = pipeline.build_incident(LIVE)                                         # the live build ran fx-001 itself
     st = wait_job(client, client.post(f"/api/incidents/{LIVE}/forecast", json={}).json()["id"])
