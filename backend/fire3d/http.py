@@ -13,7 +13,7 @@
   (150 per rolling 10 min); cache hits don't count.
 * URLs in logs and exceptions always go through :func:`fire3d.config.mask_secrets`.
 * ``headers=`` (brief 5, CONTRACT 16.1): per-request headers never enter the cache key. An ``Authorization`` header is
-  allowed only over https to a host in ``config.EARTHDATA_AUTH_HOSTS`` (NASA PO.DAAC); any other host raises
+  allowed only over https to a host of the secrets table's ``EARTHDATA_TOKEN`` row (NASA PO.DAAC); any other host raises
   ``ValueError`` before a request is made. A redirect to another host is followed without it (httpx drops
   ``Authorization`` when a redirect leaves the origin), so a pre-signed S3 address never receives the token.
 * Brief 7 (PLAN-7 3.3): the check reads the secrets table ``config.SECRETS`` (:func:`check_auth_headers`). Every
@@ -281,7 +281,7 @@ def check_auth_headers(url: str, headers: Mapping[str, str] | None, params: Para
 
     - A header of ``config.SECRET_HEADERS`` (``Authorization``, ``X-Api-Key``, ...) whose value holds a configured
       secret may go only to that secret's hosts; any other secret-carrying header only to the hosts of a header secret
-      (``config.EARTHDATA_AUTH_HOSTS`` today).
+      (the ``EARTHDATA_TOKEN`` row's hosts today).
     - A configured ``"url"`` secret (the FIRMS key) may appear in the address or its parameters only for its own hosts;
       a ``"header"`` secret (the Earthdata token) never appears in an address.
 
@@ -700,7 +700,7 @@ def stream_download(
     headers: Mapping[str, str] | None = None,
 ) -> Path:
     """Stream ``url`` to ``path`` atomically (temp file + rename). An existing file is kept unless ``overwrite``.
-    ``headers``: per-request headers (an ``Authorization`` header only to ``config.EARTHDATA_AUTH_HOSTS``)."""
+    ``headers``: per-request headers (an ``Authorization`` header only to the hosts of a header row of ``config.SECRETS``)."""
     check_auth_headers(url, headers, params)
     dest = Path(path)
     if dest.exists() and not overwrite:

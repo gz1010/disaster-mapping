@@ -314,7 +314,8 @@ export interface ForecastManifest {
   }
   /** Brief 7: `drivers` (the registry models behind the run; absent in older runs and for perturbed / none),
    *  `anchor` (registry id of the first forecast hour's anchor: hrrr | rrfs_conus | gfs_seamless; every brief-7 run
-   *  writes it) and `anchor_label` ("NOAA HRRR (3 km)"). */
+   *  writes it; a past window: hrrr, else gfs_seamless by convention, SPEC 5.5) and `anchor_label`
+   *  ("NOAA HRRR (3 km)"). */
   weather: {
     source: string
     ensemble: EnsembleKind

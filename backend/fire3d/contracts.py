@@ -433,7 +433,8 @@ class ForecastWeather(ContractModel):
     drivers: list[ForecastDriver] | None = Optional_()   # brief 7; absent in older runs and for perturbed / none
     anchor: str | None = Optional_()                     # brief 7: the registry anchor id of the first forecast
                                                          # hour (registry.anchor_order()); every brief-7 run writes
-                                                         # it (never None); absent = made before brief 7
+                                                         # it (never None); absent = made before brief 7. A past
+                                                         # window: hrrr, else gfs_seamless by convention (SPEC 5.5)
     anchor_label: str | None = Optional_()               # brief 7: "NOAA HRRR (3 km)"
 
 

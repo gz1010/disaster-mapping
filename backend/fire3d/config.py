@@ -10,11 +10,13 @@ Earthdata user token ``EARTHDATA_TOKEN``, rows of the secrets table :data:`SECRE
 missing. Never print or log either; pass any text that may contain one (URLs, headers, exception messages) through
 :func:`mask_secrets` first, which also masks ``Authorization: Bearer ...`` text and the values of pre-signed S3 query
 parameters (``X-Amz-Security-Token``, ``X-Amz-Signature``, ``X-Amz-Credential``). An ``Authorization`` header is only
-ever sent to :data:`EARTHDATA_AUTH_HOSTS` (``fire3d.http`` refuses any other host).
+ever sent to the hosts of the ``EARTHDATA_TOKEN`` row (:data:`EARTHDATA_AUTH_HOSTS` is a read-only copy; ``fire3d.http``
+refuses any other host).
 """
 
 from __future__ import annotations
 
+import math
 import os
 import re
 from dataclasses import dataclass
@@ -146,9 +148,8 @@ FIRMS_API_PREFIX = "firms.modaps.eosdis.nasa.gov/api/"
 # Brief 5 (BRIEF-5 decision 2): the optional NASA Earthdata user token (urs.earthdata.nasa.gov, "Generate Token").
 # Without it everything works; satellite water then uses NASA's public routes and says so (CONTRACT 16.5).
 EARTHDATA_TOKEN: str | None = (os.environ.get("EARTHDATA_TOKEN") or "").strip() or None
-# The only hosts an Authorization header may be sent to (CONTRACT 16.1): NASA PO.DAAC's archive. CMR search needs no
-# login; a host is added only when a recorded flow needs it (with a docs/redesign/contract5 note).
-EARTHDATA_AUTH_HOSTS: tuple[str, ...] = ("archive.podaac.earthdata.nasa.gov",)
+# The only hosts an Authorization header may be sent to (CONTRACT 16.1) are the EARTHDATA_TOKEN row of SECRETS below
+# (NASA PO.DAAC's archive); EARTHDATA_AUTH_HOSTS, after the table, is a read-only copy of that row.
 
 _SECRET_PATTERNS = (
     # FIRMS key as a query parameter (mapkey_status etc.)
@@ -166,8 +167,9 @@ _SECRET_PATTERNS = (
 # to, and how it travels (``"url"``: inside the address, as FIRMS's key; ``"header"``: in the named request header).
 # Masking (:func:`mask_secrets`) and the host check (``fire3d.http.check_auth_headers``) loop over this table, so a
 # third secret would be one row here (and its value in the environment or ``.env``); none is added in brief 7. The
-# module attributes ``FIRMS_MAP_KEY``, ``EARTHDATA_TOKEN`` and ``EARTHDATA_AUTH_HOSTS`` stay (tests monkeypatch them):
-# :func:`secret_value` reads the attribute of a row's name at call time, else the environment.
+# module attributes ``FIRMS_MAP_KEY`` and ``EARTHDATA_TOKEN`` stay (tests monkeypatch them): :func:`secret_value` reads
+# the attribute of a row's name at call time, else the environment. A row's hosts live only here (review R5): to
+# change where a secret may go, change (or in tests, patch) its row; ``EARTHDATA_AUTH_HOSTS`` is a read-only copy.
 SecretCarrier = Literal["url", "header"]
 
 
@@ -181,8 +183,11 @@ class Secret:
 
 SECRETS: dict[str, Secret] = {
     "FIRMS_MAP_KEY": Secret("FIRMS_MAP_KEY", ("firms.modaps.eosdis.nasa.gov",), "url"),
-    "EARTHDATA_TOKEN": Secret("EARTHDATA_TOKEN", EARTHDATA_AUTH_HOSTS, "header", "authorization"),
+    # CMR search needs no login; a host is added only when a recorded flow needs it (with a docs/redesign/contract5 note)
+    "EARTHDATA_TOKEN": Secret("EARTHDATA_TOKEN", ("archive.podaac.earthdata.nasa.gov",), "header", "authorization"),
 }
+# Read-only copy of the Earthdata row's hosts, for older callers; fire3d.http reads the table, never this.
+EARTHDATA_AUTH_HOSTS: tuple[str, ...] = SECRETS["EARTHDATA_TOKEN"].hosts
 # Request headers that can carry a credential: ``fire3d.http`` lets one go only to the hosts of a header secret, and a
 # value equal to a configured secret only to that secret's hosts (refused with ValueError before any request).
 SECRET_HEADERS: tuple[str, ...] = ("authorization", "x-api-key", "x-goog-api-key", "api-key")
@@ -224,12 +229,16 @@ def mask_secrets(text: object) -> str:
 # Brief 7 (PLAN-7 4.5): download-cache cap, forecast ledger, model comparison
 # ----------------------------------------------------------------------------------------------------------------
 def _env_mb_bytes(name: str, default_mb: float) -> int:
-    """An environment size in MB as bytes (a missing, unreadable or negative value gives the default)."""
+    """An environment size in MB as bytes. A missing, unreadable, negative or not finite value (``-5``, ``nan``,
+    ``inf``, ``1e400``) gives the default, so a typo never means "no cap" and never stops the app from starting
+    (review R3); ``0`` is kept and means "no cap"."""
     try:
         mb = float((os.environ.get(name) or "").strip() or default_mb)
     except ValueError:
         mb = float(default_mb)
-    return int(max(0.0, mb) * 1024 * 1024)
+    if not math.isfinite(mb) or mb < 0:
+        mb = float(default_mb)
+    return int(mb * 1024 * 1024)
 
 
 # The download caches under CACHE_DIR trim themselves to this total size (fire3d.http.trim_cache): oldest written

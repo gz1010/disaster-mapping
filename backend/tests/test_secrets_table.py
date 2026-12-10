@@ -174,3 +174,18 @@ def test_values_never_reach_logs_errors_or_cache(tmp_data_dir, third_row, monkey
     other = "fedcba9876543210fedcba9876543210"
     monkeypatch.setattr(config, "FIRMS_MAP_KEY", other)
     assert fhttp.cache_key("GET", FIRMS_URL.replace(FAKE_FIRMS, other)) == key
+
+
+# --- review R5 (brief 7): one source of truth for where the Earthdata token may go --------------------------------
+def test_the_table_is_the_only_list_of_earthdata_hosts(monkeypatch) -> None:
+    """EARTHDATA_AUTH_HOSTS is a copy of the table's row, and the host check reads the table: adding a host to the row
+    lets the header through; there is no second list to forget."""
+    import dataclasses
+
+    row = config.SECRETS["EARTHDATA_TOKEN"]
+    assert config.EARTHDATA_AUTH_HOSTS is row.hosts
+    url = "https://data.example.org/file.tif"
+    with pytest.raises(ValueError):
+        fhttp.check_auth_headers(url, {"Authorization": "Bearer abc"})
+    monkeypatch.setitem(config.SECRETS, "EARTHDATA_TOKEN", dataclasses.replace(row, hosts=row.hosts + ("data.example.org",)))
+    fhttp.check_auth_headers(url, {"Authorization": "Bearer abc"})          # allowed by the row alone

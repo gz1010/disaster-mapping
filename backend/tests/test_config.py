@@ -167,3 +167,28 @@ def test_flood_flags_follow_the_environment(tmp_path: Path) -> None:
                              capture_output=True, text=True, timeout=60)
         assert out.returncode == 0, out.stderr[-500:]
         assert out.stdout.strip().splitlines()[-1] == want, env
+
+
+# --- review R3 (brief 7): cap sizes from the environment ------------------------------------------------------------
+@pytest.mark.parametrize("raw, mb", [
+    ("-5", 1024), ("nan", 1024), ("inf", 1024), ("-inf", 1024), ("1e400", 1024), ("abc", 1024), ("", 1024),
+    ("0", 0), ("512", 512), (" 2.5 ", 2.5),
+])
+def test_env_cap_sizes_never_mean_no_cap_by_mistake(monkeypatch: pytest.MonkeyPatch, raw: str, mb: float) -> None:
+    """A negative or not-finite cap gives the default (it used to give 0, "no cap", or an OverflowError on import);
+    only an explicit 0 means "no cap"."""
+    monkeypatch.setenv("FIRE3D_TEST_MAX_MB", raw)
+    assert config._env_mb_bytes("FIRE3D_TEST_MAX_MB", 1024) == int(mb * 1024 * 1024)
+
+
+def test_an_infinite_cap_does_not_stop_the_import() -> None:
+    """``FIRE3D_CACHE_MAX_MB=inf`` used to raise OverflowError while fire3d.config was imported (API, CLI and live
+    loop could not start). Checked in a fresh interpreter, so this process's config is never reloaded."""
+    import os
+    import subprocess
+    import sys
+
+    env = {**os.environ, "FIRE3D_CACHE_MAX_MB": "inf", "FIRE3D_LEDGER_MAX_MB": "-5"}
+    out = subprocess.run([sys.executable, "-c", "import fire3d.config as c; print(c.HTTP_CACHE_MAX_BYTES, c.LEDGER_MAX_BYTES)"],
+                         env=env, capture_output=True, text=True, timeout=60, check=True)
+    assert out.stdout.split() == [str(1024 * 1024 * 1024)] * 2

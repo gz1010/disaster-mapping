@@ -529,12 +529,16 @@ interface ForecastDriver {            // one weather model behind a run, from th
 ```
 
 **The anchor** (§8.4) is the 3 km model a run's first hours lean on. It is `hrrr` while HRRR answers; `rrfs_conus`
-when HRRR returned no forecast hours for the window, or when Open-Meteo refused the combined HRRR + GFS request with an
-HTTP 400 error answer (that chunk is then asked once more with GFS alone); `gfs_seamless` when neither 3 km model had hours. Every
-brief-7 run writes `weather.anchor` (never null) and its run summary's `anchor`; run warnings name an RRFS or GFS
-anchor in plain words (`weather/copy.py`), also when the run reuses stored bundle weather and fetches nothing (the
-sentence of the build that stored it; GFS only when the run reaches forecast hours). `sim/weather.npz` stores it too (older files read as `hrrr`). Historical
-windows never ask RRFS (Open-Meteo keeps no RRFS archive).
+when HRRR returned no forecast hours for the window, or when Open-Meteo refused the combined HRRR + GFS request with
+an HTTP 400 error answer (that chunk is then asked once more with GFS alone); `gfs_seamless` when neither 3 km model
+had hours. Every brief-7 run writes `weather.anchor` (never null) and its run summary's `anchor`; run warnings name an
+RRFS or GFS anchor in plain words (`weather/copy.py`), also when the run reuses stored bundle weather and fetches
+nothing (the sentence of the build that stored it; GFS only when the run reaches forecast hours). `sim/weather.npz`
+stores it too (older files read as `hrrr`). For a window with no forecast hours, `anchor` is `hrrr` when HRRR had an
+hour in it and otherwise `gfs_seamless` **by convention**, even when the ERA5 archive filled those hours; the
+synthetic fixtures read as `hrrr`. So before grouping runs by anchor (for scoring), read `weather.source` too:
+`archive:era5` and `fixture:` runs are not HRRR or GFS runs. Historical windows never ask RRFS (Open-Meteo keeps no
+RRFS archive).
 
 **New answers:** `WeatherModelsResponse` (`GET /api/weather-models`), `ModelCompareResponse` (per model p10 / p50 /
 p90 bands of wind, humidity, temperature and rain at the fire, hourly to +240 h, and per local day the middle values
