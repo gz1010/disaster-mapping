@@ -1,7 +1,8 @@
 // Odds you can count (brief 7, PLAN-7 D12, §5.6 and §6.3; ui-ideas A1): exact or absent, the 31 and 51 layouts, the
 // zero sentence, and the +24 / +48 h stops only from a run's count layers (synthetic layers here, critique F8c).
 import { describe, expect, it } from 'vitest'
-import { columnsFor, countValue, dotStates, exactCount, hoverLine, MAX_PER_ROW, oddsLine, oddsModel, rowsFor, type OddsInput } from './odds'
+import { sampleBilinear, sampleNearest } from '../../lib/geo'
+import { columnsFor, countValue, dotStates, exactCount, hoverBurn, hoverLine, MAX_PER_ROW, oddsLine, oddsModel, rowsFor, type OddsInput } from './odds'
 import { ODDS } from './oddsCopy'
 
 const HOUR = 3_600_000
@@ -121,5 +122,40 @@ describe('stops: +24 / +48 h only from the run count layers', () => {
   it('zero at the end gives zero stops too', () => {
     const m = oddsModel({ ...base, k: 0, countLayers: true, leads: [{ leadH: 24, count: 0 }, { leadH: 48, count: 0 }] })!
     expect(m.stops.map((s) => s.k)).toEqual([0, 0, 0])
+  })
+})
+
+describe("Forensic's hover: P(BURN) and the count agree (review R2)", () => {
+  // a 2 × 2 burn probability raster (float32, as the bundle's): 0 of 31 runs on the west column, 22 of 31 on the east
+  const W = 2
+  const EXTENT = 100
+  const data = Float32Array.from([0, 22 / 31, 0, 22 / 31])
+  const at = (x: number, z: number) => hoverBurn(sampleNearest(data, W, W, x, z, EXTENT), sampleBilinear(data, W, W, x, z, EXTENT), 31)
+
+  it('next to a pixel boundary the figure is the pixel under the cursor, as the count is', () => {
+    // just west of the boundary: the smooth value is about 34 %, the pixel itself 0 of 31
+    expect(sampleBilinear(data, W, W, -1, 0, EXTENT)).toBeGreaterThan(0.3)
+    expect(at(-1, 0)).toEqual({ pBurn: 0, burnedRuns: 0 })
+    // just east of it: 22 of 31 and 22 / 31, although the smooth value is lower
+    const east = at(1, 0)
+    expect(east.burnedRuns).toBe(22)
+    expect(east.pBurn).toBeCloseTo(22 / 31, 12)
+    expect(Math.round(east.pBurn * 100)).toBe(71)
+  })
+
+  it('everywhere on the raster the percentage is k / n while the count is exact', () => {
+    for (let x = -50; x <= 50; x += 3.7) {
+      for (let z = -50; z <= 50; z += 4.1) {
+        const r = at(x, z)
+        expect(r.burnedRuns).not.toBeNull()
+        expect(r.pBurn).toBeCloseTo(r.burnedRuns! / 31, 12)
+      }
+    }
+  })
+
+  it('without an exact count (not a whole number of runs) the smooth value stays, clamped, and no count is given', () => {
+    expect(hoverBurn(0.4, 0.37, 31)).toEqual({ pBurn: 0.37, burnedRuns: null })
+    expect(hoverBurn(0.4, 1.2, 31)).toEqual({ pBurn: 1, burnedRuns: null })
+    expect(hoverBurn(Number.NaN, Number.NaN, 31)).toEqual({ pBurn: 0, burnedRuns: null })
   })
 })

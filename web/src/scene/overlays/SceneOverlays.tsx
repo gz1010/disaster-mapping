@@ -295,7 +295,8 @@ function ProbeReadout({ area }: { area: { w: number; h: number } }) {
   const hasArrival = probe?.arrivalH != null
   const hasP = probe?.pBurn != null
   const odds = probe?.burnedRuns != null && probe.runs != null && probe.runEndMs != null ? { k: probe.burnedRuns, n: probe.runs, endMs: probe.runEndMs } : null
-  const oddsShape = odds ? `${odds.n}` : ''
+  // the zero line adds a second line (review R6)
+  const oddsShape = odds ? `${odds.n}|${odds.k === 0 ? 0 : 1}` : ''
   useEffect(() => {
     const el = ref.current
     if (el) setBox((b) => (b.w === el.offsetWidth && b.h === el.offsetHeight ? b : { w: el.offsetWidth, h: el.offsetHeight }))

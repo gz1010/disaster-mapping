@@ -25,6 +25,16 @@ export function exactCount(fraction: number, members: number): number | null {
   return k
 }
 
+/** Forensic's hover figures at one spot (review R2): the runs that burned the pixel under the cursor (exact, else null)
+ *  and P(BURN). While the count is exact, P(BURN) is that same pixel's k / n, so the box never says "73%" beside "0 of
+ *  31 runs"; without an exact count it stays the smooth (bilinear) value between pixels. `nearest` and `smooth` are the
+ *  burn probability sampled at the pixel and between pixels. */
+export function hoverBurn(nearest: number, smooth: number, members: number): { pBurn: number; burnedRuns: number | null } {
+  const burnedRuns = exactCount(nearest, members)
+  if (burnedRuns != null) return { pBurn: burnedRuns / members, burnedRuns }
+  return { pBurn: Number.isFinite(smooth) ? Math.min(1, Math.max(0, smooth)) : 0, burnedRuns: null }
+}
+
 /** A value read from a count layer as a count: a whole number from 0 to `members`, else null (not exact). */
 export function countValue(v: number | null | undefined, members: number): number | null {
   if (v == null || !Number.isFinite(v) || !Number.isInteger(v) || v < 0 || v > members) return null

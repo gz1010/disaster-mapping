@@ -5,8 +5,10 @@
 // the timeline (>= 10 min of simulation time) change. Brief 2 (O-R7): a click (not a drag) on the terrain selects that
 // point for the map's location card (useWorkspace.selection, drawn by overlays/SelectionPin).
 // Brief 7 (PLAN-7 D12, §5.6): the probe also carries the exact count of runs that burned the pixel by the end of the run
-// (nearest pixel, never interpolated; null when not a whole number) for the hover's odds dots. Touch has no hover: a tap
-// keeps the readout at the tapped spot (the same strip) until the next touch or a camera move.
+// (nearest pixel, never interpolated; null when not a whole number) for the hover's odds dots; while that count is
+// exact, P(BURN) is the same pixel's k / n (review R2: never "73%" beside "0 of 31 runs"). Touch has no hover: a tap
+// keeps the readout at the tapped spot (the same strip) until the next touch; a camera move probes the same screen
+// point again.
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
@@ -14,7 +16,7 @@ import { localToLonLat, raycastHeightfield, sampleBilinear, sampleNearest, slope
 import { NEVER_THRESHOLD } from '../../lib/raster'
 import { useStore } from '../../state/store'
 import { useWorkspace } from '../../state/workspace'
-import { exactCount } from '../../ui/odds/odds'
+import { hoverBurn } from '../../ui/odds/odds'
 import type { IncidentAssets } from '../assets'
 import { camState } from '../camera/cameraState'
 import { useSceneStore, type Probe } from '../sceneStore'
@@ -183,10 +185,12 @@ export function ProbeDriver({ assets }: { assets: IncidentAssets | null }) {
     let burnedRuns: number | null = null
     let runEndMs: number | null = null
     if (f && a.burnProbability) {
-      pBurn = Math.min(1, Math.max(0, sampleBilinear(a.burnProbability, fw, fh, x, z, ext)))
-      // brief 7 (D12): the exact count at the pixel itself (a bilinear value is between pixels, never a count)
+      // brief 7 (D12): the exact count at the pixel itself (a bilinear value is between pixels, never a count), and
+      // P(BURN) from that same pixel while the count is exact (review R2)
       runs = f.weather.members
-      burnedRuns = exactCount(sampleNearest(a.burnProbability, fw, fh, x, z, ext), runs)
+      const burn = hoverBurn(sampleNearest(a.burnProbability, fw, fh, x, z, ext), sampleBilinear(a.burnProbability, fw, fh, x, z, ext), runs)
+      pBurn = burn.pBurn
+      burnedRuns = burn.burnedRuns
       runEndMs = f.start_ms + f.horizon_h * HOUR
       const off = (f.time_origin_ms - m.time_origin_ms) / HOUR
       const q = (arr2: Float32Array | null) => (arr2 ? sampleNearest(arr2, fw, fh, x, z, ext) : Number.POSITIVE_INFINITY)

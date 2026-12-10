@@ -51,6 +51,13 @@ describe('OddsDots', () => {
     expect(text(renderToStaticMarkup(createElement(OddsDots, { k: 4, n: 31, by: 'x', caption: 'zero' })))).toBe('')
   })
 
+  it('under the model sentence with some runs the dots are hidden from screen readers (the sentence says the count: review R8)', () => {
+    const some = renderToStaticMarkup(createElement(OddsDots, { k: 29, n: 31, by: 'Oct 23, 12:00 PDT', caption: 'zero' }))
+    expect(some).toMatch(/class="odds-dots"[^>]*aria-hidden="true"/)
+    expect(some).not.toContain('role="img"')
+    expect(some).not.toContain('aria-label=')
+  })
+
   it("Forensic's hover: the short line, small dots, named in full", () => {
     const html = renderToStaticMarkup(createElement(OddsDots, { k: 9, n: 31, by: 'Oct 23, 12:00 PDT', size: 'sm', caption: 'hover' }))
     expect(html).toContain('odds is-sm')

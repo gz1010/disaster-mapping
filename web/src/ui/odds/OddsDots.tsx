@@ -6,7 +6,8 @@
 // prefers-reduced-motion the dots appear filled at once (no fill transition).
 // Words: the visible line is the dots' text ("9 of 31 model runs reached this spot by …", "model runs" a dotted glossary
 // term, PLAN-7 §6.5), so the dots themselves are hidden from screen readers; where the line is not shown in full (the
-// hover's short line, the model line's zero note) the dots are an image named by the full line.
+// hover's short line, the model line's zero note) the dots are an image named by the full line. Under the model line
+// ('zero') with some runs, the readout's own sentence already says the count, so the dots stay hidden (review R8).
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Term } from '../glossary/Term'
 import { fillCopy } from '../shell/floodCopy'
@@ -55,11 +56,12 @@ export function OddsDots({ k, n, by = '', stops, size = 'md', caption = 'line', 
     '--odds-cols': columnsFor(n, size === 'sm' ? MAX_PER_ROW.narrow : MAX_PER_ROW.wide),
     '--odds-cols-narrow': columnsFor(n, MAX_PER_ROW.narrow),
   } as CSSProperties
-  // the full line visible: the dots are decoration; otherwise they are an image named by the full line
-  const fullLine = caption === 'line'
+  // the full line visible (or, under the model line, its sentence with the count): the dots are decoration; otherwise
+  // they are an image named by the full line
+  const decoration = caption === 'line' || (caption === 'zero' && kk > 0)
   return (
     <div className={`odds is-${size}${className ? ` ${className}` : ''}`} data-odds={`${kk}/${n}`}>
-      <div className="odds-dots" style={style} {...(fullLine ? { 'aria-hidden': true } : { role: 'img', 'aria-label': line })}>
+      <div className="odds-dots" style={style} {...(decoration ? { 'aria-hidden': true } : { role: 'img', 'aria-label': line })}>
         {dotStates(kk, n).map((on, i) => (
           <span key={i} className={on ? 'odds-dot is-on' : 'odds-dot'} />
         ))}

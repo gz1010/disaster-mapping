@@ -1,11 +1,16 @@
 // Brief 7 (PLAN-7 D12, F8b, F8c): the location check reads a run's count layers (synthetic uint8 layers here) and its
 // anchor; Command's card turns them into the odds dots (exact counts only, +24 / +48 h stops only with the layers) and
 // tags a run made with a model in testing. Public gets neither.
-import { describe, expect, it } from 'vitest'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterEach, describe, expect, it } from 'vitest'
 import type { ForecastManifest, LayerInfo } from '../api/types'
 import { timeFmt } from '../lib/time'
 import { RRFS_RUN_TIP, TAG_TEXT, TAG_TIP } from '../models/status'
 import { ODDS } from '../ui/odds/oddsCopy'
+import { useWorkspace } from '../state/workspace'
+import { restoreSsrState, ssrState } from '../ui/ssr.testutil'
+import { ModelLine } from './CommandReadout'
 import { describeLocation, testingTag, type DescribeOptions } from './describe'
 import { HOUR, LOADING, ORIGIN, ZONE11, input, localLatLon, makeForecast, makeLayer, makeManifest, makeRasters, ready } from './fixtures.testutil'
 import { checkLocation, countLayersOf } from './locationCheck'
@@ -146,5 +151,31 @@ describe('the "In testing: not yet scored" tag on the run line (F8b)', () => {
     expect(run({ ensemble: 'ecmwf_ifs025', anchor: 'gfs_seamless' }).testing).toBeNull()
     expect(run({}).testing).toBeNull()
     expect(testingTag({ ensemble: 'perturbed', anchor: null })).toBeNull()
+  })
+})
+
+describe('the tag also shows on the model line, outside the closed "More" (review R3)', () => {
+  afterEach(() => restoreSsrState())
+  const f = makeForecast(m)
+  const cardFor = (weather: Partial<ForecastManifest['weather']>) => describeLocation(check({ forecast: { ...f, weather: { ...f.weather, ...weather } }, rasters: rasters(9 / 31) }), CMD)
+  const html = (weather: Partial<ForecastManifest['weather']>) => {
+    ssrState(useWorkspace, { workspace: 'map', preset: 'command' })
+    return renderToStaticMarkup(createElement(ModelLine, { card: cardFor(weather), sel: pt }))
+  }
+
+  it('a run made with a model in testing (a shared link can open one) is tagged next to its sentence and dots', () => {
+    const h = html({ ensemble: 'ecmwf_aifs025', members: 31 })
+    expect(h).toContain(`>${TAG_TEXT}</span>`)
+    const decoded = h.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&')
+    expect(decoded).toContain(`data-tip="${TAG_TIP}"`)
+    // before the model's sentence, after the "Model" tag
+    expect(h.indexOf(TAG_TEXT)).toBeGreaterThan(h.indexOf('is-model'))
+    expect(h.indexOf(TAG_TEXT)).toBeLessThan(h.indexOf('model runs'))
+    expect(html({ ensemble: 'gfs025', anchor: 'rrfs_conus' })).toContain(`>${TAG_TEXT}</span>`)
+  })
+
+  it('any other run has no tag', () => {
+    expect(html({ ensemble: 'gfs025', anchor: 'hrrr' })).not.toContain(TAG_TEXT)
+    expect(html({})).not.toContain(TAG_TEXT)
   })
 })

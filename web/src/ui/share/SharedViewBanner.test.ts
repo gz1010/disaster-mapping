@@ -60,6 +60,17 @@ describe('SharedViewBanner', () => {
     expect(t).not.toContain(SHARE.goToNow)
   })
 
+  it('a link to an event waits until it is open and known to be live or past (never the live wording first: review R7)', () => {
+    shared(`?ws=map&incident=${M.id}&t=${T}&shared=${T}`)
+    // nothing open yet, then the fire opening with its bundle still loading
+    expect(html('map')).toBe('')
+    ssrState(useStore, { incidentId: M.id, manifest: null, mode: 'live' })
+    expect(html('map')).toBe('')
+    // the bundle arrives: a past event
+    ssrState(useStore, { incidentId: M.id, manifest: M, mode: 'historical' })
+    expect(text(html('map'))).toMatch(/^Shared view of a past event at Dec 3, .+\. Close$/)
+  })
+
   it('RUN_GONE / STEP_GONE lines, verbatim', () => {
     shared(`?ws=map&shared=${T}`, ['RUN_GONE', 'STEP_GONE'])
     const t = text(html('map'))

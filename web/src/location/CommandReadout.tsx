@@ -11,8 +11,9 @@
 //   "More about this spot": the run figure, the model run and the arrival quantiles, the main factors, updated and
 //   reliability, and the details (sources, uncertainty, scientific values); open or closed is remembered per preset.
 // Brief 7 (PLAN-7 D12 and §5.5; ui-ideas A1): the odds dots, one per model run, under the model sentence (the end of the
-// run) and in "More" (with +24 / +48 h stops when the run has count layers); exact counts only. The run line in "More"
-// carries "In testing: not yet scored" for a run made with a model in testing (models/status.ts, F8b).
+// run) and in "More" (with +24 / +48 h stops when the run has count layers); exact counts only. A run made with a model
+// in testing (models/status.ts, F8b) carries "In testing: not yet scored" on the model line itself (a shared link can
+// open such a run: review R3) and on the run line in "More".
 // Without a selected point: "Click the map or search to select a point" and the record rows. The data and words come
 // from the location check shared with the Public card (LocationCard.tsx useLocationCheck, describe.ts). Phones: a
 // bottom sheet whose peek line is the selected point (else the reported location).
@@ -120,9 +121,20 @@ function NearTags({ n }: { n: NearHere }) {
 /** The odds dots' identity: a new point or run starts again at the end of the run. */
 const oddsKey = (sel: SelectedLocation, card: LocationCardModel) => `${sel.lat},${sel.lon}|${card.summary.run?.run ?? ''}`
 
-function ModelLine({ card, sel }: { card: LocationCardModel; sel: SelectedLocation }) {
+/** The tag of a run made with a model in testing ("In testing: not yet scored", models/status.ts), with its tip. */
+function TestingTag({ testing }: { testing: { text: string; tip: string } }) {
+  return (
+    <span className="cro-tag odds-tag" data-tip={testing.tip} tabIndex={0}>
+      {testing.text}
+    </span>
+  )
+}
+
+export function ModelLine({ card, sel }: { card: LocationCardModel; sel: SelectedLocation }) {
   const model = card.summary.model
   const accuracy = useOpenFireAccuracy().label
+  // review R3: the tag is on the first view too, not only inside the closed "More" (a link can open such a run)
+  const testing = card.summary.run?.testing ?? null
   if (!model) return null
   // Command's sentence ("23 of 31 model runs burned this spot by …") does not say "experimental": the tag does
   const experimental = /experimental/i.test(model.text)
@@ -134,6 +146,11 @@ function ModelLine({ card, sel }: { card: LocationCardModel; sel: SelectedLocati
         <span className="cro-tag is-model" data-tip="Output of Disaster Mapping's experimental fire-spread model: not observed, not an evacuation order">
           {experimental ? 'Model' : 'Experimental model'}
         </span>{' '}
+        {testing && (
+          <>
+            <TestingTag testing={testing} />{' '}
+          </>
+        )}
         {model.text}
       </p>
       {model.odds && end && <OddsDots key={oddsKey(sel, card)} k={end.k} n={model.odds.n} by={end.by} caption="zero" className="cro-odds" />}
@@ -176,9 +193,7 @@ function More({ card, zone, sel }: { card: LocationCardModel; zone: string; sel:
             {/* brief 7 (F8b): a run made with a model in testing carries the tag (models/status.ts) */}
             {run.testing && (
               <p className="cro-run-tag">
-                <span className="cro-tag odds-tag" data-tip={run.testing.tip} tabIndex={0}>
-                  {run.testing.text}
-                </span>
+                <TestingTag testing={run.testing} />
               </p>
             )}
             {run.quantiles && <p>{run.quantiles}</p>}

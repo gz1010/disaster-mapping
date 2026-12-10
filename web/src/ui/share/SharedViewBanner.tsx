@@ -6,7 +6,9 @@
 //   past event: "Shared view of a past event at {time, zone}." [Close]
 //   below: RUN_GONE / STEP_GONE when the link's run or flood step is no longer kept (share/sharedView.ts).
 // {time} is the link's time: the fire's `t`, else the flood step, else when it was made. "Go to now" only shows while
-// the linked event is open. The banner closes with Close, "Go to now", or when another event opens (sharedView.ts).
+// the linked event is open. A link to an event shows the banner once that event is open and known to be live or past,
+// so a past event never first reads "Data may have changed since" while its data load (review R7); a missing event
+// closes it. The banner closes with Close, "Go to now", or when another event opens (sharedView.ts).
 // role="status" (announced once, politely). Phones: the full width less 16 px each side, wrapping, 44 px buttons; no
 // entrance animation under reduced motion (styles/share.css).
 import { Link2 } from 'lucide-react'
@@ -62,6 +64,8 @@ export function SharedViewBanner({ where }: { where: 'map' | 'forensic' }) {
   const slot = useForensicSlot(shown && where === 'forensic')
   if (!shown || !view) return null
   const linkedOpen = view.event != null && ev != null && isLinkedEvent(ev, view.event)
+  // review R7: wait for the linked event and its data context before choosing the live or the past wording
+  if (view.event != null && (!linkedOpen || mode == null)) return null
   const past = linkedOpen && mode === 'historical'
   const time = fmtAt(view.t ?? view.fstep ?? view.sharedMs, tf, { zone: true, year: 'auto' })
   const text = past ? fillCopy(SHARE.bannerPast, { time }) : fillCopy(SHARE.bannerLive, { time })
